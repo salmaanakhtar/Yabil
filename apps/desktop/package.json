@@ -1,0 +1,27 @@
+{
+  "name": "@yabil/desktop",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "main": "dist-electron/main.js",
+  "scripts": {
+    "build": "npm run build:main && npm run build:renderer",
+    "build:main": "tsc -p electron/tsconfig.json",
+    "build:renderer": "vite build",
+    "dev": "vite",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p electron/tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@carbon/icons-react": "^11.54.0",
+    "@carbon/react": "^1.73.0",
+    "@carbon/styles": "^1.72.0",
+    "@tanstack/react-query": "^5.62.8",
+    "@yabil/ui": "workspace:*",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.28.0"
+  },
+  "devDependencies": {
+    "electron": "^33.2.1"
+  }
+}

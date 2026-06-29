@@ -1,0 +1,11 @@
+node_modules/
+dist/
+dist-electron/
+coverage/
+.vite/
+.turbo/
+.DS_Store
+Thumbs.db
+.env
+.env.*
+!.env.example
