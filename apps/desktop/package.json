@@ -9,6 +9,7 @@
     "build:main": "tsc -p electron/tsconfig.json",
     "build:renderer": "vite build",
     "dev": "vite",
+    "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p electron/tsconfig.json --noEmit"
   },
   "dependencies": {
@@ -16,10 +17,12 @@
     "@carbon/react": "^1.73.0",
     "@carbon/styles": "^1.72.0",
     "@tanstack/react-query": "^5.62.8",
+    "@yabil/contracts": "workspace:*",
     "@yabil/ui": "workspace:*",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "react-router-dom": "^6.28.0"
+    "react-router-dom": "^6.28.0",
+    "zod": "^3.24.1"
   },
   "devDependencies": {
     "electron": "^33.2.1"

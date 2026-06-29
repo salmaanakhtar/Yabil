@@ -9,6 +9,169 @@ a {
   color: #0f62fe;
 }
 
+.auth-layout {
+  max-width: 48rem;
+}
+
+.auth-panel,
+.stock-notice {
+  margin-bottom: 1.5rem;
+}
+
+.auth-panel {
+  border: 1px solid #e0e0e0;
+}
+
+.auth-panel--aside {
+  display: grid;
+  gap: 1rem;
+}
+
+.auth-panel__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+.auth-panel__header h2 {
+  margin: 0;
+  font-weight: 400;
+}
+
+.auth-notice {
+  margin-bottom: 1rem;
+}
+
+.auth-form {
+  display: grid;
+  gap: 1rem;
+}
+
+.auth-form__actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 0.5rem;
+}
+
+.auth-muted {
+  color: #525252;
+  line-height: 1.5;
+  margin: 0;
+}
+
+.auth-user-badge {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.auth-user-badge p {
+  color: #525252;
+  margin: 0.2rem 0 0;
+}
+
+.stock-notice {
+  margin-bottom: 1.5rem;
+}
+
+.stock-toolbar {
+  display: flex;
+  gap: 1rem;
+  justify-content: space-between;
+  margin-bottom: 1.5rem;
+  flex-wrap: wrap;
+}
+
+.stock-toolbar__filters {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: minmax(20rem, 2fr) repeat(2, minmax(12rem, 1fr));
+  flex: 1 1 42rem;
+}
+
+.stock-toolbar__actions {
+  display: flex;
+  gap: 0.75rem;
+  align-items: flex-end;
+  flex-wrap: wrap;
+}
+
+.stock-layout {
+  display: grid;
+  gap: 1.5rem;
+  grid-template-columns: minmax(0, 2fr) minmax(20rem, 1fr);
+}
+
+.stock-panel {
+  border: 1px solid #e0e0e0;
+}
+
+.stock-panel__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.stock-panel__header h2,
+.stock-panel__header h3 {
+  margin: 0;
+  font-weight: 400;
+}
+
+.stock-detail-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.stock-session-card {
+  border: 1px solid #e0e0e0;
+  display: grid;
+  gap: 1rem;
+}
+
+.stock-session-card__header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.stock-session-card__header h2 {
+  font-size: 1.125rem;
+  font-weight: 400;
+  margin: 0;
+}
+
+.stock-session-card__header span,
+.stock-session-card__meta {
+  color: #525252;
+}
+
+.stock-session-card__meta {
+  margin: -0.5rem 0 0;
+}
+
+.stock-session-card__actions {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.stock-empty-state,
+.stock-muted {
+  color: #525252;
+  line-height: 1.5;
+}
+
+.stock-table-wrapper {
+  overflow-x: auto;
+}
+
 .stock-sample-table {
   width: 100%;
   border-collapse: collapse;
@@ -19,9 +182,113 @@ a {
   border-bottom: 1px solid #e0e0e0;
   padding: 0.75rem;
   text-align: left;
+  vertical-align: top;
+  white-space: nowrap;
 }
 
 .stock-sample-table th {
   color: #525252;
   font-weight: 400;
+}
+
+.stock-sample-table tbody tr {
+  cursor: pointer;
+}
+
+.stock-row--selected {
+  background: #f4f4f4;
+}
+
+.stock-detail-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.stock-detail-item {
+  border-bottom: 1px solid #e0e0e0;
+  padding-bottom: 0.75rem;
+}
+
+.stock-detail-label {
+  color: #525252;
+  font-size: 0.875rem;
+  margin: 0 0 0.35rem;
+}
+
+.stock-detail-value {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.stock-detail-variants {
+  grid-column: 1 / -1;
+}
+
+.stock-variant-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  border: 1px solid #e0e0e0;
+  padding: 0.5rem 0.75rem;
+  margin: 0.25rem 0.5rem 0.25rem 0;
+}
+
+.stock-panel--editor {
+  margin-top: 1.5rem;
+}
+
+.stock-form-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.stock-form-price-row {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.stock-variant-editor {
+  grid-column: 1 / -1;
+  border-top: 1px solid #e0e0e0;
+  margin-top: 0.5rem;
+  padding-top: 1rem;
+}
+
+.stock-variant-row {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: end;
+  margin-bottom: 1rem;
+}
+
+.stock-form-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 0.5rem;
+}
+
+@media (max-width: 1100px) {
+  .stock-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 800px) {
+  .stock-toolbar__filters,
+  .auth-form,
+  .stock-form-grid,
+  .stock-detail-grid,
+  .stock-form-price-row,
+  .stock-variant-row {
+    grid-template-columns: 1fr;
+  }
+
+  .stock-toolbar__actions {
+    width: 100%;
+  }
 }

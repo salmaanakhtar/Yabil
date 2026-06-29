@@ -2,15 +2,22 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { createInMemoryStockRepositoryBundle } from "./adapters/in-memory-stock-repositories.js";
 import { buildServer } from "./app.js";
+import { createTestAuthService } from "./test-auth-service.js";
 
 describe("stock API", () => {
   let server = buildServer({
+    allowLegacyContextHeaders: true,
+    allowedOrigins: [],
+    authService: createTestAuthService(),
     repositories: createInMemoryStockRepositoryBundle()
   });
 
   beforeEach(async () => {
     await server.close();
     server = buildServer({
+      allowLegacyContextHeaders: true,
+      allowedOrigins: [],
+      authService: createTestAuthService(),
       repositories: createInMemoryStockRepositoryBundle()
     });
   });

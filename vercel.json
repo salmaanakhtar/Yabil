@@ -1,0 +1,25 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "corepack pnpm --filter @yabil/api build",
+  "functions": {
+    "api/v1/index.ts": {
+      "maxDuration": 30
+    }
+  },
+  "installCommand": "corepack pnpm install --frozen-lockfile",
+  "outputDirectory": "apps/api/dist",
+  "rewrites": [
+    {
+      "source": "/health",
+      "destination": "/api/v1/index?route=__health__"
+    },
+    {
+      "source": "/api/health",
+      "destination": "/api/v1/index?route=__health__"
+    },
+    {
+      "source": "/api/v1/:route*",
+      "destination": "/api/v1/index?route=:route*"
+    }
+  ]
+}

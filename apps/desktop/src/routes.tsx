@@ -1,10 +1,10 @@
 import { createBrowserRouter } from "react-router-dom";
 
-import { StockWorkbenchScreen } from "./screens/stock-workbench";
+import { App } from "./App";
 
 export const router = createBrowserRouter([
   {
-    element: <StockWorkbenchScreen />,
+    element: <App />,
     path: "/"
   }
 ]);

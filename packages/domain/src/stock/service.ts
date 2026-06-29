@@ -116,6 +116,10 @@ export class StockCatalogService {
       this.ensureMoneyIsNonNegative(input.lastCost, "Last cost");
     }
 
+    if (input.parentItemId) {
+      await this.ensureParentItemExists(companyId, input.parentItemId);
+    }
+
     if (input.packaging) {
       this.ensureConversionFactorIsValid(input.packaging.conversionFactor);
     }

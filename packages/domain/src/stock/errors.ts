@@ -32,3 +32,9 @@ export class ForbiddenError extends DomainError {
     super(message, "forbidden", 403);
   }
 }
+
+export class UnauthorizedError extends DomainError {
+  constructor(message: string) {
+    super(message, "unauthorized", 401);
+  }
+}

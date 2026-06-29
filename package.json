@@ -12,7 +12,7 @@
     "dev:api": "corepack pnpm --filter @yabil/api dev",
     "dev:desktop": "corepack pnpm --filter @yabil/desktop dev",
     "test": "corepack pnpm -r --if-present test",
-    "typecheck": "corepack pnpm -r --if-present typecheck"
+    "typecheck": "tsc -p tsconfig.json --noEmit && corepack pnpm -r --if-present typecheck"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

@@ -136,6 +136,7 @@ export interface UpdateStockSkuInput {
   description?: string;
   lastCost?: number;
   packaging?: PackagingDefinition;
+  parentItemId?: string;
   pricesIncl?: Record<PriceTierKey, number>;
   status?: EntityStatus;
   stockCode?: string;
