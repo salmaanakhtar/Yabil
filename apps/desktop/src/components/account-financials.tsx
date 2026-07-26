@@ -8,7 +8,7 @@ import { type AccountParty, createPayment, getFinancialReport, listPayments, voi
 
 type PeriodMode = "lifetime" | "month" | "year" | "custom";
 
-export function AccountFinancials({ party, partyId, partyName }: { party: AccountParty; partyId: string; partyName: string }) {
+export function AccountFinancials({ onClose, party, partyId, partyName }: { onClose?(): void; party: AccountParty; partyId: string; partyName: string }) {
   const { hasPermission } = useAuth();
   const queryClient = useQueryClient();
   const [mode, setMode] = useState<PeriodMode>("lifetime");
@@ -42,7 +42,7 @@ export function AccountFinancials({ party, partyId, partyName }: { party: Accoun
   const summary = report.data?.period;
 
   return <Tile className="document-panel account-financials">
-    <div className="stock-panel__header"><div><h2>Financials and activity</h2><p>{partyName}</p></div><Select hideLabel id={`${party}-period`} labelText="Reporting period" onChange={(event) => setMode(event.currentTarget.value as PeriodMode)} value={mode}><SelectItem text="Lifetime" value="lifetime" /><SelectItem text="This calendar month" value="month" /><SelectItem text="This calendar year" value="year" /><SelectItem text="Custom period" value="custom" /></Select></div>
+    <div className="stock-panel__header"><div><h2>Financials and activity</h2><p>{partyName}</p></div><div className="stock-detail-actions"><Select hideLabel id={`${party}-period`} labelText="Reporting period" onChange={(event) => setMode(event.currentTarget.value as PeriodMode)} value={mode}><SelectItem text="Lifetime" value="lifetime" /><SelectItem text="This calendar month" value="month" /><SelectItem text="This calendar year" value="year" /><SelectItem text="Custom period" value="custom" /></Select>{onClose ? <Button kind="ghost" onClick={onClose} size="sm">Close</Button> : null}</div></div>
     <Tabs>
       <TabList aria-label="Trading profile detail"><Tab>Financials</Tab><Tab>Activity</Tab></TabList>
       <TabPanels>

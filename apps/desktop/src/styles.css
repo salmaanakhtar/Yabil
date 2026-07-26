@@ -131,7 +131,7 @@ a {
   flex-direction: column;
   gap: 0.75rem;
   min-height: 0;
-  overflow: auto;
+  overflow: hidden;
   width: 100%;
 }
 
@@ -161,7 +161,47 @@ a {
 
 .document-panel {
   border: 1px solid #e0e0e0;
+  min-height: 0;
   min-width: 0;
+  width: 100%;
+}
+
+.document-workspace-layout {
+  display: grid;
+  flex: 1;
+  gap: 0.75rem;
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+  overflow: hidden;
+  width: 100%;
+}
+
+.document-workspace-layout--detail-open {
+  grid-template-rows: minmax(0, 1.1fr) minmax(18rem, 0.9fr);
+}
+
+.document-workspace-layout > .cds--layer-two {
+  min-height: 0;
+  min-width: 0;
+  width: 100%;
+}
+
+.document-workspace-layout > .cds--layer-two > .document-panel {
+  height: 100%;
+}
+
+.document-panel--table,
+.document-panel--detail {
+  display: flex;
+  flex-direction: column;
+}
+
+.document-panel--table {
+  overflow: auto;
+}
+
+.document-panel--detail {
+  overflow: auto;
 }
 
 .document-panel--list {
@@ -227,6 +267,11 @@ a {
   display: flex;
   justify-content: flex-end;
   margin-top: 1rem;
+}
+
+.document-editor-modal .cds--modal-content {
+  max-height: calc(100vh - 12rem);
+  overflow: auto;
 }
 
 .grv-total {
@@ -497,6 +542,11 @@ a {
   display: grid;
   gap: 1.25rem;
   margin-top: 1.5rem;
+}
+
+.document-workspace-layout .account-financials {
+  margin-top: 0;
+  overflow: auto;
 }
 
 .account-financials h3,

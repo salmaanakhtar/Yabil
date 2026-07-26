@@ -111,12 +111,15 @@ async function verifyStockMaster(page) {
 async function verifySuppliersAndCreditorActivity(page) {
   await page.getByRole("button", { exact: true, name: "Suppliers" }).click();
   await page.getByRole("heading", { exact: true, name: "Suppliers" }).waitFor();
+  await page.getByRole("button", { exact: true, name: "New supplier" }).click();
+  await page.getByRole("heading", { exact: true, name: "New supplier" }).waitFor();
   await page.locator("#supplier-code").fill("E2E-SUP");
   await page.locator("#supplier-name").fill("E2E Supplier");
   await page.locator("#supplier-opening").fill("50");
   await page.getByRole("button", { exact: true, name: "Create supplier" }).click();
   await page.getByText("Supplier saved.", { exact: true }).waitFor();
-  await page.getByText("E2E Supplier", { exact: true }).click();
+  await page.getByRole("cell", { exact: true, name: "E2E Supplier" }).click();
+  await page.locator(".document-workspace-layout--detail-open").waitFor();
   await page.getByRole("heading", { exact: true, name: "Financials and activity" }).waitFor();
   await page.locator("#supplier-payment-amount").fill("10");
   await page.locator("#supplier-payment-reference").fill("E2E-SUP-PAY-001");
@@ -129,6 +132,8 @@ async function verifySuppliersAndCreditorActivity(page) {
 async function verifyGrvs(page) {
   await page.getByRole("button", { exact: true, name: "GRVs" }).click();
   await page.getByRole("heading", { exact: true, name: "GRVs" }).waitFor();
+  await page.getByRole("button", { exact: true, name: "New GRV" }).click();
+  await page.getByRole("heading", { exact: true, name: "New GRV" }).waitFor();
   await page.locator("#grv-supplier").selectOption({ label: "E2E-SUP - E2E Supplier" });
   await page.locator("#grv-reference").fill("E2E-GRV-001");
   await page.locator("#grv-sku-0").selectOption({ label: "COLA-STR-12X100 - Cola Strawberry 12x100ml" });
@@ -136,19 +141,23 @@ async function verifyGrvs(page) {
   await page.locator("#grv-cost-0").fill("9");
   await page.getByRole("button", { exact: true, name: "Save and post GRV" }).click();
   await page.getByText("E2E-GRV-001", { exact: true }).waitFor();
-  await page.getByText("E2E-GRV-001", { exact: true }).click();
+  await page.getByRole("cell", { exact: true, name: "E2E-GRV-001" }).click();
+  await page.locator(".document-workspace-layout--detail-open").waitFor();
   await page.getByRole("button", { exact: true, name: "Preview PDF" }).waitFor();
 }
 
 async function verifyCustomersAndDebtorActivity(page) {
   await page.getByRole("button", { exact: true, name: "Customers" }).click();
   await page.getByRole("heading", { exact: true, name: "Customers" }).waitFor();
+  await page.getByRole("button", { exact: true, name: "New customer" }).click();
+  await page.getByRole("heading", { exact: true, name: "New customer" }).waitFor();
   await page.locator("#customer-code").fill("E2E-CUST");
   await page.locator("#customer-name").fill("E2E Customer");
   await page.locator("#customer-opening").fill("100");
   await page.getByRole("button", { exact: true, name: "Create customer" }).click();
   await page.getByText("Customer saved.", { exact: true }).waitFor();
-  await page.getByText("E2E Customer", { exact: true }).click();
+  await page.getByRole("cell", { exact: true, name: "E2E Customer" }).click();
+  await page.locator(".document-workspace-layout--detail-open").waitFor();
   await page.getByRole("heading", { exact: true, name: "Financials and activity" }).waitFor();
   await page.locator("#customer-payment-amount").fill("15");
   await page.locator("#customer-payment-reference").fill("E2E-CUST-PAY-001");
@@ -160,18 +169,22 @@ async function verifyCustomersAndDebtorActivity(page) {
 async function verifySalesOrdersAndInvoices(page) {
   await page.getByRole("button", { exact: true, name: "Sales Orders" }).click();
   await page.getByRole("heading", { exact: true, name: "Sales Orders" }).waitFor();
+  await page.getByRole("button", { exact: true, name: "New sales order" }).click();
+  await page.getByRole("heading", { exact: true, name: "New Sales Order" }).waitFor();
   await page.locator("#sales-customer").selectOption({ label: "E2E-CUST - E2E Customer (P1)" });
   await page.locator("#sales-reference").fill("E2E-SO-001");
   await page.locator("#sales-sku-0").selectOption({ label: "COLA-STR-12X100 - Cola Strawberry 12x100ml" });
   await page.locator("#sales-qty-0").fill("1");
   await page.getByRole("button", { exact: true, name: "Save Sales Order" }).click();
   await page.getByText("E2E-SO-001", { exact: true }).waitFor();
-  await page.getByText("E2E-SO-001", { exact: true }).click();
+  await page.getByRole("cell", { exact: true, name: "E2E-SO-001" }).click();
+  await page.locator(".document-workspace-layout--detail-open").waitFor();
   await page.getByRole("button", { exact: true, name: "Confirm and create Invoice" }).click();
   await page.getByRole("button", { exact: true, name: "Invoices" }).click();
   await page.getByRole("heading", { exact: true, name: "Invoices" }).waitFor();
   await page.getByText("E2E-SO-001", { exact: true }).waitFor();
-  await page.getByText("E2E-SO-001", { exact: true }).click();
+  await page.getByRole("cell", { exact: true, name: "E2E-SO-001" }).click();
+  await page.locator(".document-workspace-layout--detail-open").waitFor();
   await page.getByRole("button", { exact: true, name: "Preview PDF" }).waitFor();
 }
 
