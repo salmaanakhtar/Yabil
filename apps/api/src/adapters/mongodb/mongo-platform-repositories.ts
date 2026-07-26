@@ -21,14 +21,22 @@ export function createMongoPlatformRepositoryBundle(platformDb: Db): PlatformRep
     PLATFORM_COLLECTIONS.userCompanies
   );
   const users = platformDb.collection<UserDocument>(PLATFORM_COLLECTIONS.users);
+  let indexesPromise: Promise<void> | null = null;
 
   async function ensureIndexes() {
-    await Promise.all([
+    indexesPromise ??= Promise.all([
       companies.createIndex({ id: 1 }, { unique: true }),
       sessions.createIndex({ expiresAt: 1 }),
       userCompanies.createIndex({ companyId: 1, userId: 1 }, { unique: true }),
       users.createIndex({ username: 1 }, { unique: true })
-    ]);
+    ]).then(() => undefined);
+
+    try {
+      await indexesPromise;
+    } catch (error) {
+      indexesPromise = null;
+      throw error;
+    }
   }
 
   return {

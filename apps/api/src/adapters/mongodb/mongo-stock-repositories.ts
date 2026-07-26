@@ -26,7 +26,7 @@ import type {
 } from "@yabil/domain";
 import type { Customer, CreateCustomerInput, InvoiceDocument, SalesDocumentFilters, SalesOrderDocument, UpdateCustomerInput } from "@yabil/domain";
 import { deriveOpeningBalanceExcl } from "@yabil/domain";
-import { type Collection, type Db } from "mongodb";
+import { type Collection, type Db, type Filter, type FindCursor } from "mongodb";
 
 import { MongoTenantProvider } from "./mongo-tenant-provider.js";
 
@@ -45,6 +45,8 @@ type WithoutMongoId<T extends { _id: string }> = Omit<T, "_id">;
 export function createMongoStockRepositoryBundle(
   tenantProvider: MongoTenantProvider
 ): StockRepositoryBundle {
+  const companyIndexPromises = new Map<string, Promise<void>>();
+
   async function getDb(companyId: string): Promise<Db> {
     return tenantProvider.getCompanyDatabase(companyId);
   }
@@ -86,6 +88,24 @@ export function createMongoStockRepositoryBundle(
   async function getAccountPayments(companyId: string): Promise<Collection<AccountPaymentDocument>> { const db = await getDb(companyId); return db.collection<AccountPaymentDocument>(COMPANY_COLLECTIONS.accountPayments); }
 
   async function ensureIndexes(companyId: string): Promise<void> {
+    const existing = companyIndexPromises.get(companyId);
+
+    if (existing) {
+      return existing;
+    }
+
+    const indexesPromise = createIndexes(companyId);
+    companyIndexPromises.set(companyId, indexesPromise);
+
+    try {
+      await indexesPromise;
+    } catch (error) {
+      companyIndexPromises.delete(companyId);
+      throw error;
+    }
+  }
+
+  async function createIndexes(companyId: string): Promise<void> {
     const [departmentCollection, stockSkuCollection, supplierCollection, grvCollection, customerCollection, salesOrderCollection, invoiceCollection, paymentCollection] = await Promise.all([
       getDepartments(companyId),
       getStockSkus(companyId),
@@ -97,13 +117,21 @@ export function createMongoStockRepositoryBundle(
       departmentCollection.createIndex({ code: 1 }, { unique: true }),
       stockSkuCollection.createIndex({ barcode: 1 }, { unique: true }),
       stockSkuCollection.createIndex({ stockCode: 1 }, { unique: true }),
+      stockSkuCollection.createIndex({ status: 1, stockCode: 1 }),
       supplierCollection.createIndex({ code: 1 }, { unique: true }),
       grvCollection.createIndex({ grvNumber: 1 }, { unique: true }),
+      grvCollection.createIndex({ status: 1, receivedAt: -1 }),
+      grvCollection.createIndex({ supplierId: 1, receivedAt: -1 }),
       customerCollection.createIndex({ code: 1 }, { unique: true }),
       customerCollection.createIndex({ name: 1 }, { unique: true }),
       salesOrderCollection.createIndex({ salesOrderNumber: 1 }, { unique: true }),
+      salesOrderCollection.createIndex({ customerId: 1, orderDate: -1 }),
       invoiceCollection.createIndex({ invoiceNumber: 1 }, { unique: true }),
-      paymentCollection.createIndex({ partyType: 1, partyId: 1, occurredAt: -1 })
+      invoiceCollection.createIndex({ customerId: 1, issuedAt: -1 }),
+      paymentCollection.createIndex({ partyType: 1, partyId: 1, occurredAt: -1 }),
+      (await getParentItems(companyId)).createIndex({ departmentId: 1, itemName: 1 }),
+      (await getStockTransactions(companyId)).createIndex({ skuId: 1, occurredAt: 1 }),
+      (await getStockTransactions(companyId)).createIndex({ referenceId: 1, occurredAt: 1 })
     ]);
   }
 
@@ -111,46 +139,47 @@ export function createMongoStockRepositoryBundle(
     companyId: string,
     filters: StockMasterFilters
   ): Promise<StockMasterRow[]> {
+    await ensureIndexes(companyId);
+
     const [departmentCollection, parentItemCollection, stockSkuCollection] = await Promise.all([
       getDepartments(companyId),
       getParentItems(companyId),
       getStockSkus(companyId)
     ]);
 
-    const [departments, parentItems, skus] = await Promise.all([
+    const parentFilter: Filter<ParentItemDocument> = filters.departmentId
+      ? { departmentId: filters.departmentId }
+      : {};
+    const parentItems = await parentItemCollection.find(parentFilter).toArray();
+    const parentIds = parentItems.map((item) => item.id);
+    const skuFilter: Filter<StockSkuDocument> = {
+      ...(filters.status && filters.status !== "all" ? { status: filters.status } : {}),
+      ...(filters.departmentId ? { parentItemId: { $in: parentIds } } : {})
+    };
+
+    if (filters.search) {
+      const search = new RegExp(escapeRegExp(filters.search), "i");
+      const matchingParentIds = parentItems
+        .filter((item) => search.test(item.itemName))
+        .map((item) => item.id);
+
+      skuFilter.$or = [
+        { stockCode: search },
+        { barcode: search },
+        { description: search },
+        { parentItemId: { $in: matchingParentIds } }
+      ];
+    }
+
+    const [departments, skus] = await Promise.all([
       departmentCollection.find({}).toArray(),
-      parentItemCollection.find({}).toArray(),
-      stockSkuCollection.find({}).toArray()
+      stockSkuCollection.find(skuFilter).toArray()
     ]);
 
     const rows: StockMasterRow[] = skus
       .filter((sku) => {
-        if (filters.status && filters.status !== "all" && sku.status !== filters.status) {
-          return false;
-        }
-
         const parentItem = parentItems.find((item) => item.id === sku.parentItemId);
-
-        if (filters.departmentId && parentItem?.departmentId !== filters.departmentId) {
-          return false;
-        }
-
-        if (filters.search) {
-          const search = filters.search.toLowerCase();
-
-          if (
-            ![
-              sku.stockCode,
-              sku.barcode,
-              sku.description,
-              parentItem?.itemName ?? ""
-            ].some((value) => value.toLowerCase().includes(search))
-          ) {
-            return false;
-          }
-        }
-
-        return true;
+        return Boolean(parentItem);
       })
           .map((sku: StockSkuDocument) => {
             const parentItem = parentItems.find((item) => item.id === sku.parentItemId);
@@ -172,7 +201,7 @@ export function createMongoStockRepositoryBundle(
         };
       });
 
-    return rows.sort((left, right) => {
+    const sortedRows = rows.sort((left, right) => {
       if (filters.sortBy === "department") {
         return left.departmentName.localeCompare(right.departmentName);
       }
@@ -183,6 +212,8 @@ export function createMongoStockRepositoryBundle(
 
       return left.stockCode.localeCompare(right.stockCode);
     });
+
+    return paginate(sortedRows, filters);
   }
 
   return {
@@ -207,11 +238,13 @@ export function createMongoStockRepositoryBundle(
         return stripId(department) as Department;
       },
       async getById(companyId: string, departmentId: string) {
+        await ensureIndexes(companyId);
         const collection = await getDepartments(companyId);
         const department = await collection.findOne({ _id: departmentId });
         return department ? (stripId(department) as Department) : null;
       },
       async list(companyId: string) {
+        await ensureIndexes(companyId);
         const collection = await getDepartments(companyId);
         const departments = await collection.find({}).sort({ name: 1 }).toArray();
         return departments.map((department) => stripId(department) as Department);
@@ -237,11 +270,13 @@ export function createMongoStockRepositoryBundle(
         return stripId(parentItem) as ParentItem;
       },
       async getById(companyId: string, parentItemId: string) {
+        await ensureIndexes(companyId);
         const collection = await getParentItems(companyId);
         const parentItem = await collection.findOne({ _id: parentItemId });
         return parentItem ? (stripId(parentItem) as ParentItem) : null;
       },
       async list(companyId: string) {
+        await ensureIndexes(companyId);
         const collection = await getParentItems(companyId);
         const parentItems = await collection.find({}).sort({ itemName: 1 }).toArray();
         return parentItems.map((parentItem) => stripId(parentItem) as ParentItem);
@@ -337,6 +372,7 @@ export function createMongoStockRepositoryBundle(
         return stripId(sku) as StockSku;
       },
       async getById(companyId: string, skuId: string) {
+        await ensureIndexes(companyId);
         const collection = await getStockSkus(companyId);
         const sku = await collection.findOne({ _id: skuId });
         return sku ? (stripId(sku) as StockSku) : null;
@@ -358,6 +394,7 @@ export function createMongoStockRepositoryBundle(
         return sku !== null;
       },
       async list(companyId: string) {
+        await ensureIndexes(companyId);
         const collection = await getStockSkus(companyId);
         const skus = await collection.find({}).sort({ stockCode: 1 }).toArray();
         return skus.map((sku) => stripId(sku) as StockSku);
@@ -413,11 +450,13 @@ export function createMongoStockRepositoryBundle(
         return stripId(next) as StockTransaction;
       },
       async listForSku(companyId: string, skuId: string) {
+        await ensureIndexes(companyId);
         const collection = await getStockTransactions(companyId);
         const entries = await collection.find({ skuId }).sort({ occurredAt: 1 }).toArray();
         return entries.map((entry) => stripId(entry) as StockTransaction);
       },
       async listForReference(companyId: string, referenceId: string) {
+        await ensureIndexes(companyId);
         const collection = await getStockTransactions(companyId);
         const entries = await collection.find({ referenceId }).sort({ occurredAt: 1 }).toArray();
         return entries.map((entry) => stripId(entry) as StockTransaction);
@@ -438,6 +477,7 @@ export function createMongoStockRepositoryBundle(
         return stripId(supplier) as Supplier;
       },
       async getById(companyId: string, supplierId: string) {
+        await ensureIndexes(companyId);
         const collection = await getSuppliers(companyId);
         const supplier = await collection.findOne({ _id: supplierId });
         return supplier ? (stripId(supplier) as Supplier) : null;
@@ -447,6 +487,7 @@ export function createMongoStockRepositoryBundle(
         return (await collection.findOne({ code, ...(excludeSupplierId ? { _id: { $ne: excludeSupplierId } } : {}) })) !== null;
       },
       async list(companyId: string) {
+        await ensureIndexes(companyId);
         const collection = await getSuppliers(companyId);
         return (await collection.find({}).sort({ name: 1 }).toArray()).map((supplier) => stripId(supplier) as Supplier);
       },
@@ -470,22 +511,17 @@ export function createMongoStockRepositoryBundle(
         return stripId(grv) as GrvDocument;
       },
       async getById(companyId: string, grvId: string) {
+        await ensureIndexes(companyId);
         const collection = await getGrvs(companyId);
         const grv = await collection.findOne({ _id: grvId });
         return grv ? (stripId(grv) as GrvDocument) : null;
       },
       async list(companyId: string, filters: GrvFilters) {
+        await ensureIndexes(companyId);
         const collection = await getGrvs(companyId);
-        const grvs = await collection.find({}).sort({ receivedAt: -1 }).toArray();
-        return grvs.filter((grv) => {
-          if (filters.status && filters.status !== "all" && grv.status !== filters.status) return false;
-          if (filters.supplierId && grv.supplierId !== filters.supplierId) return false;
-          if (filters.search) {
-            const search = filters.search.toLowerCase();
-            return [grv.grvNumber, grv.supplierName, grv.supplierReference].some((value) => value.toLowerCase().includes(search));
-          }
-          return true;
-        }).map((grv) => stripId(grv) as GrvDocument);
+        const query = buildGrvFilter(filters);
+        const grvs = await paginateCursor(collection.find(query).sort({ receivedAt: -1 }), filters).toArray();
+        return grvs.map((grv) => stripId(grv) as GrvDocument);
       },
       async nextNumber(companyId: string) {
         const db = await getDb(companyId);
@@ -508,29 +544,29 @@ export function createMongoStockRepositoryBundle(
         const customer: CustomerDocument = { _id: id, ...emptyCustomerProfile(input, now), companyId, createdAt: now, id, status: "active", updatedAt: now };
         await collection.insertOne(customer); return stripId(customer) as Customer;
       },
-      async getById(companyId: string, customerId: string) { const item = await (await getCustomers(companyId)).findOne({ _id: customerId }); return item ? stripId(item) as Customer : null; },
+      async getById(companyId: string, customerId: string) { await ensureIndexes(companyId); const item = await (await getCustomers(companyId)).findOne({ _id: customerId }); return item ? stripId(item) as Customer : null; },
       async isCodeTaken(companyId: string, code: string, excludeCustomerId?: string) { return (await (await getCustomers(companyId)).findOne({ code, ...(excludeCustomerId ? { _id: { $ne: excludeCustomerId } } : {}) })) !== null; },
       async isNameTaken(companyId: string, name: string, excludeCustomerId?: string) { return (await (await getCustomers(companyId)).findOne({ name, ...(excludeCustomerId ? { _id: { $ne: excludeCustomerId } } : {}) })) !== null; },
-      async list(companyId: string) { return (await (await getCustomers(companyId)).find({}).sort({ name: 1 }).toArray()).map((item) => stripId(item) as Customer); },
+      async list(companyId: string) { await ensureIndexes(companyId); return (await (await getCustomers(companyId)).find({}).sort({ name: 1 }).toArray()).map((item) => stripId(item) as Customer); },
       async update(companyId: string, customerId: string, input: UpdateCustomerInput | Pick<Customer, "outstandingBalance" | "outstandingBalanceExcl">) { const result = await (await getCustomers(companyId)).findOneAndUpdate({ _id: customerId }, { $set: { ...input, updatedAt: new Date().toISOString() } }, { returnDocument: "after" }); return result ? stripId(result) as Customer : null; }
     },
     salesOrders: {
       async create(companyId: string, document: Omit<SalesOrderDocument, "id">) { await ensureIndexes(companyId); const collection = await getSalesOrders(companyId); const id = crypto.randomUUID(); const item: SalesOrderDocumentRecord = { _id: id, ...document, id }; await collection.insertOne(item); return stripId(item) as SalesOrderDocument; },
       async delete(companyId: string, salesOrderId: string) { await (await getSalesOrders(companyId)).deleteOne({ _id: salesOrderId }); },
-      async getById(companyId: string, salesOrderId: string) { const item = await (await getSalesOrders(companyId)).findOne({ _id: salesOrderId }); return item ? stripId(item) as SalesOrderDocument : null; },
-      async list(companyId: string, filters: SalesDocumentFilters) { const items = await (await getSalesOrders(companyId)).find({}).sort({ orderDate: -1 }).toArray(); return filterDocuments(items.map((item) => stripId(item) as SalesOrderDocument), filters, "salesOrderNumber"); },
+      async getById(companyId: string, salesOrderId: string) { await ensureIndexes(companyId); const item = await (await getSalesOrders(companyId)).findOne({ _id: salesOrderId }); return item ? stripId(item) as SalesOrderDocument : null; },
+      async list(companyId: string, filters: SalesDocumentFilters) { await ensureIndexes(companyId); const items = await paginateCursor((await getSalesOrders(companyId)).find(buildSalesDocumentFilter(filters, "salesOrderNumber")).sort({ orderDate: -1 }), filters).toArray(); return items.map((item) => stripId(item) as SalesOrderDocument); },
       async update(companyId: string, salesOrderId: string, document: SalesOrderDocument) { await (await getSalesOrders(companyId)).replaceOne({ _id: salesOrderId }, withMongoId(document)); return document; }
     },
     invoices: {
       async create(companyId: string, document: Omit<InvoiceDocument, "id">) { await ensureIndexes(companyId); const collection = await getInvoices(companyId); const id = crypto.randomUUID(); const item: InvoiceDocumentRecord = { _id: id, ...document, id }; await collection.insertOne(item); return stripId(item) as InvoiceDocument; },
       async delete(companyId: string, invoiceId: string) { await (await getInvoices(companyId)).deleteOne({ _id: invoiceId }); },
-      async getById(companyId: string, invoiceId: string) { const item = await (await getInvoices(companyId)).findOne({ _id: invoiceId }); return item ? stripId(item) as InvoiceDocument : null; },
-      async list(companyId: string, filters: SalesDocumentFilters) { const items = await (await getInvoices(companyId)).find({}).sort({ issuedAt: -1 }).toArray(); return filterDocuments(items.map((item) => stripId(item) as InvoiceDocument), filters, "invoiceNumber"); }
+      async getById(companyId: string, invoiceId: string) { await ensureIndexes(companyId); const item = await (await getInvoices(companyId)).findOne({ _id: invoiceId }); return item ? stripId(item) as InvoiceDocument : null; },
+      async list(companyId: string, filters: SalesDocumentFilters) { await ensureIndexes(companyId); const items = await paginateCursor((await getInvoices(companyId)).find(buildSalesDocumentFilter(filters, "invoiceNumber")).sort({ issuedAt: -1 }), filters).toArray(); return items.map((item) => stripId(item) as InvoiceDocument); }
     },
     accountPayments: {
       async create(companyId: string, payment: Omit<AccountPayment, "id">) { await ensureIndexes(companyId); const id = crypto.randomUUID(); const item: AccountPaymentDocument = { _id: id, ...payment, id }; await (await getAccountPayments(companyId)).insertOne(item); return stripId(item) as AccountPayment; },
-      async getById(companyId: string, paymentId: string) { const item = await (await getAccountPayments(companyId)).findOne({ _id: paymentId }); return item ? stripId(item) as AccountPayment : null; },
-      async listForParty(companyId: string, partyType: "customer" | "supplier", partyId: string) { return (await (await getAccountPayments(companyId)).find({ partyId, partyType }).sort({ occurredAt: -1 }).toArray()).map((item) => stripId(item) as AccountPayment); },
+      async getById(companyId: string, paymentId: string) { await ensureIndexes(companyId); const item = await (await getAccountPayments(companyId)).findOne({ _id: paymentId }); return item ? stripId(item) as AccountPayment : null; },
+      async listForParty(companyId: string, partyType: "customer" | "supplier", partyId: string) { await ensureIndexes(companyId); return (await (await getAccountPayments(companyId)).find({ partyId, partyType }).sort({ occurredAt: -1 }).toArray()).map((item) => stripId(item) as AccountPayment); },
       async void(companyId: string, paymentId: string, input: Pick<AccountPayment, "voidedAt" | "voidedByUserId" | "voidReason">) { const result = await (await getAccountPayments(companyId)).findOneAndUpdate({ _id: paymentId }, { $set: { ...input, status: "voided" } }, { returnDocument: "after" }); return result ? stripId(result) as AccountPayment : null; }
     },
     salesDocumentNumbers: {
@@ -549,13 +585,63 @@ function emptyCustomerProfile(input: CreateCustomerInput, now: string): Omit<Cus
   return { billingAddress: input.billingAddress ?? null, code: input.code, contactName: input.contactName ?? null, defaultPriceTier: input.defaultPriceTier, deliveryAddress: input.deliveryAddress ?? null, email: input.email ?? null, name: input.name, note: input.note ?? null, openingBalance, openingBalanceAt: input.openingBalanceAt ?? now, openingBalanceExcl: deriveOpeningBalanceExcl(openingBalance), outstandingBalance: openingBalance, outstandingBalanceExcl: deriveOpeningBalanceExcl(openingBalance), phone: input.phone ?? null, physicalAddress: input.physicalAddress ?? null, remittanceAddress: input.remittanceAddress ?? null, terms: input.terms ?? null, tradingName: input.tradingName ?? null, vatNumber: input.vatNumber ?? null };
 }
 
-function filterDocuments<T extends { customerId: string; customerName: string; customerReference: string; orderDate: string }>(documents: T[], filters: SalesDocumentFilters, numberKey: keyof T): T[] {
-  return documents.filter((document) => {
-    if (filters.customerId && document.customerId !== filters.customerId) return false;
-    if (!filters.search) return true;
-    const search = filters.search.toLowerCase();
-    return [String(document[numberKey]), document.customerName, document.customerReference].some((value) => value.toLowerCase().includes(search));
-  });
+function buildGrvFilter(filters: GrvFilters): Filter<GrvDocumentRecord> {
+  const query: Filter<GrvDocumentRecord> = {
+    ...(filters.status && filters.status !== "all" ? { status: filters.status } : {}),
+    ...(filters.supplierId ? { supplierId: filters.supplierId } : {})
+  };
+
+  if (filters.search) {
+    const search = new RegExp(escapeRegExp(filters.search), "i");
+    query.$or = [
+      { grvNumber: search },
+      { supplierName: search },
+      { supplierReference: search }
+    ];
+  }
+
+  return query;
+}
+
+function buildSalesDocumentFilter<
+  T extends { customerId: string; customerName: string; customerReference: string }
+>(filters: SalesDocumentFilters, numberKey: keyof T): Filter<T> {
+  const customerFilter = filters.customerId ? { customerId: filters.customerId } : {};
+
+  if (filters.search) {
+    const search = new RegExp(escapeRegExp(filters.search), "i");
+    return {
+      ...customerFilter,
+      $or: [
+        { [numberKey]: search },
+        { customerName: search },
+        { customerReference: search }
+      ]
+    } as Filter<T>;
+  }
+
+  return customerFilter as Filter<T>;
+}
+
+function paginateCursor<T>(cursor: FindCursor<T>, filters: { limit?: number; offset?: number }): FindCursor<T> {
+  if (filters.offset) {
+    cursor.skip(filters.offset);
+  }
+
+  if (filters.limit) {
+    cursor.limit(filters.limit);
+  }
+
+  return cursor;
+}
+
+function paginate<T>(items: T[], filters: { limit?: number; offset?: number }): T[] {
+  const offset = filters.offset ?? 0;
+  return filters.limit ? items.slice(offset, offset + filters.limit) : items.slice(offset);
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function stripId<T extends { _id: string }>(document: T): WithoutMongoId<T> {

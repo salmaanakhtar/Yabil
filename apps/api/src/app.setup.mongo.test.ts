@@ -91,6 +91,12 @@ describe("platform setup API with Mongo repositories", () => {
     expect(stockResponse.statusCode).toBe(200);
     expect(stockResponse.json()).toEqual([]);
 
+    const transactionIndexes = await client
+      .db("yabil_acme_distribution")
+      .collection("stock_transactions")
+      .indexes();
+    expect(transactionIndexes.map((index) => index.name)).toContain("skuId_1_occurredAt_1");
+
     const platformCompanyRecord = await client
       .db("yabil_platform_test_phase5")
       .collection<{ _id: string; databaseName: string }>("companies")

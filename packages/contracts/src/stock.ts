@@ -189,6 +189,8 @@ export const stockMasterRowSchema = z.object({
 
 export const stockMasterFiltersSchema = z.object({
   departmentId: z.string().trim().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(500).optional(),
+  offset: z.coerce.number().int().min(0).optional(),
   search: z.string().trim().min(1).optional(),
   sortBy: z.enum(["department", "description", "stockCode"]).optional(),
   status: z.enum(["active", "inactive", "all"]).optional()

@@ -40,12 +40,12 @@ export async function resolveRequestAuth(
     );
 
     return {
-      activeCompanyId: authenticated.session.activeCompanyId,
-      displayName: authenticated.session.user.displayName,
-      role: authenticated.session.activeRole,
+      activeCompanyId: authenticated.payload.activeCompanyId,
+      displayName: authenticated.payload.displayName,
+      role: authenticated.payload.companyRole,
       sessionId: authenticated.payload.sessionId,
-      userId: authenticated.session.user.id,
-      username: authenticated.session.user.username
+      userId: authenticated.payload.userId,
+      username: authenticated.payload.username
     };
   }
 

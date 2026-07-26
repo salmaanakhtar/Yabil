@@ -124,6 +124,8 @@ export const invoiceSchema = z.object({
 
 export const salesOrderFiltersSchema = z.object({
   customerId: z.string().trim().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(500).optional(),
+  offset: z.coerce.number().int().min(0).optional(),
   search: z.string().trim().min(1).optional()
 });
 export const invoiceFiltersSchema = salesOrderFiltersSchema;

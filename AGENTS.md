@@ -113,6 +113,7 @@ Update `AGENTS.md` first with confirmed product context, module scope, and agree
 - Backend hosting direction: shared hosted API for Electron desktop installs
 - Company isolation direction: one database per company
 - Permissions direction for v1: basic roles
+- Performance direction: MongoDB indexes are initialized once per warm API runtime; authenticated requests retain session-revocation validation without rebuilding the full user/company view; desktop reference data uses a short cache window and invalidates after mutations
 - Phase 3 delivery highlights:
   - MongoDB-backed stock repositories now exist alongside the in-memory development path
   - the desktop stock master is wired to the live API with create/edit/opening-balance/deactivate flows

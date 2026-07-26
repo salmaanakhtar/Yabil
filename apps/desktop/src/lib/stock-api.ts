@@ -74,6 +74,14 @@ export async function listStockMasterRows(filters: StockMasterFiltersClient) {
     query.set("departmentId", parsed.departmentId);
   }
 
+  if (parsed.limit) {
+    query.set("limit", String(parsed.limit));
+  }
+
+  if (parsed.offset) {
+    query.set("offset", String(parsed.offset));
+  }
+
   const suffix = query.size > 0 ? `?${query.toString()}` : "";
 
   return apiRequest(`/stock-skus${suffix}`, {
