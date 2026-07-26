@@ -121,6 +121,7 @@ async function verifySuppliersAndCreditorActivity(page) {
   await page.getByRole("cell", { exact: true, name: "E2E Supplier" }).click();
   await page.locator(".document-workspace-layout--detail-open").waitFor();
   await page.getByRole("heading", { exact: true, name: "Financials and activity" }).waitFor();
+  await verifyDetailPanelScroll(page, ".account-financials");
   await page.locator("#supplier-payment-amount").fill("10");
   await page.locator("#supplier-payment-reference").fill("E2E-SUP-PAY-001");
   await page.getByRole("button", { exact: true, name: "Record payment" }).click();
@@ -143,6 +144,7 @@ async function verifyGrvs(page) {
   await page.getByText("E2E-GRV-001", { exact: true }).waitFor();
   await page.getByRole("cell", { exact: true, name: "E2E-GRV-001" }).click();
   await page.locator(".document-workspace-layout--detail-open").waitFor();
+  await verifyDetailPanelScroll(page, ".document-panel--detail");
   await page.getByRole("button", { exact: true, name: "Preview PDF" }).waitFor();
 }
 
@@ -159,6 +161,7 @@ async function verifyCustomersAndDebtorActivity(page) {
   await page.getByRole("cell", { exact: true, name: "E2E Customer" }).click();
   await page.locator(".document-workspace-layout--detail-open").waitFor();
   await page.getByRole("heading", { exact: true, name: "Financials and activity" }).waitFor();
+  await verifyDetailPanelScroll(page, ".account-financials");
   await page.locator("#customer-payment-amount").fill("15");
   await page.locator("#customer-payment-reference").fill("E2E-CUST-PAY-001");
   await page.getByRole("button", { exact: true, name: "Record payment" }).click();
@@ -179,13 +182,29 @@ async function verifySalesOrdersAndInvoices(page) {
   await page.getByText("E2E-SO-001", { exact: true }).waitFor();
   await page.getByRole("cell", { exact: true, name: "E2E-SO-001" }).click();
   await page.locator(".document-workspace-layout--detail-open").waitFor();
+  await verifyDetailPanelScroll(page, ".document-panel--detail");
   await page.getByRole("button", { exact: true, name: "Confirm and create Invoice" }).click();
   await page.getByRole("button", { exact: true, name: "Invoices" }).click();
   await page.getByRole("heading", { exact: true, name: "Invoices" }).waitFor();
   await page.getByText("E2E-SO-001", { exact: true }).waitFor();
   await page.getByRole("cell", { exact: true, name: "E2E-SO-001" }).click();
   await page.locator(".document-workspace-layout--detail-open").waitFor();
+  await verifyDetailPanelScroll(page, ".document-panel--detail");
   await page.getByRole("button", { exact: true, name: "Preview PDF" }).waitFor();
+}
+
+async function verifyDetailPanelScroll(page, selector) {
+  const panel = page.locator(selector);
+  await panel.waitFor();
+  const result = await panel.evaluate((element) => {
+    const before = element.scrollTop;
+    element.scrollTop = element.scrollHeight;
+    return { after: element.scrollTop, before, clientHeight: element.clientHeight, scrollHeight: element.scrollHeight };
+  });
+
+  if (result.scrollHeight > result.clientHeight && result.after <= result.before) {
+    throw new Error(`${selector} has overflowing content but cannot be scrolled.`);
+  }
 }
 
 async function stopApi(apiProcess) {
