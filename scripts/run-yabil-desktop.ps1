@@ -50,4 +50,7 @@ if (!(Test-Path -LiteralPath $electronExecutable) -or !(Test-Path -LiteralPath $
 }
 
 Write-Host "Yabil: opening desktop app"
+# Electron rejects Node runtime flags passed through NODE_OPTIONS. The flag above is
+# only needed while Git/Corepack fetch and build the project.
+Remove-Item Env:NODE_OPTIONS -ErrorAction SilentlyContinue
 Start-Process -FilePath $electronExecutable -ArgumentList @($electronMain) -WorkingDirectory (Join-Path $repositoryRoot "apps\desktop")
