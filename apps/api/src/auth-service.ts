@@ -1,7 +1,9 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 
 import {
+  ConflictError,
   ForbiddenError,
+  getStockPermissionsForRole,
   UnauthorizedError,
   type UserRole
 } from "@yabil/domain";
@@ -60,9 +62,15 @@ export class AuthService {
   }
 
   async authenticateAccessToken(token: string): Promise<AuthenticatedSession> {
-    const { payload } = await jwtVerify(token, this.jwtSecret, {
-      algorithms: ["HS256"]
-    });
+    let payload;
+
+    try {
+      ({ payload } = await jwtVerify(token, this.jwtSecret, {
+        algorithms: ["HS256"]
+      }));
+    } catch {
+      throw new UnauthorizedError("Your access token is invalid or has expired.");
+    }
 
     const accessPayload = parseAccessTokenPayload(payload);
     const sessionRecord = await this.repositories.sessions.getById(accessPayload.sessionId);
@@ -102,6 +110,15 @@ export class AuthService {
   }
 
   async login(input: { password: string; username: string }): Promise<LoginResult> {
+    const [companyCount, userCount] = await Promise.all([
+      this.repositories.companies.count(),
+      this.repositories.users.count()
+    ]);
+
+    if (companyCount === 0 && userCount === 0) {
+      throw new ConflictError("Platform setup is required before sign-in.");
+    }
+
     const user = await this.repositories.users.getByUsername(input.username);
 
     if (!user || user.status !== "active") {
@@ -228,8 +245,12 @@ export class AuthService {
     return {
       activeCompanyId,
       activeCompanyName: activeMembership?.companyName ?? null,
+      activePermissions: activeMembership ? getStockPermissionsForRole(activeMembership.role) : [],
       activeRole: activeMembership?.role ?? null,
-      companies,
+      companies: companies.map((company) => ({
+        ...company,
+        permissions: getStockPermissionsForRole(company.role)
+      })),
       user: {
         displayName: user.displayName,
         id: user.id,
@@ -319,6 +340,7 @@ function parseAccessTokenPayload(payload: Record<string, unknown>): AccessTokenP
     companyRole !== null &&
     companyRole !== undefined &&
     companyRole !== "admin" &&
+    companyRole !== "stock_manager" &&
     companyRole !== "standard_user"
   ) {
     throw new UnauthorizedError("The access token role is invalid.");

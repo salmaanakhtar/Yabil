@@ -3,8 +3,9 @@ import { z } from "zod";
 const PRICE_TIER_KEYS = ["p1", "p2", "p3", "p4", "p5"] as const;
 
 const entityStatusSchema = z.enum(["active", "inactive"]);
-const userRoleSchema = z.enum(["admin", "standard_user"]);
+const userRoleSchema = z.enum(["admin", "standard_user", "stock_manager"]);
 const priceTierKeySchema = z.enum(PRICE_TIER_KEYS);
+const stockTransactionTypeSchema = z.enum(["grv_receipt", "invoice_issue", "opening_balance"]);
 
 const nonNegativeMoneySchema = z.number().finite().min(0);
 const nonNegativeQuantitySchema = z.number().finite().min(0);
@@ -84,6 +85,9 @@ export const stockSkuSchema = z.object({
   id: z.string().trim().min(1),
   lastCost: nonNegativeMoneySchema,
   lastPurchasedAt: z.string().datetime().nullable(),
+  lastSaleAt: z.string().datetime().nullable().optional(),
+  lastSalePriceExcl: nonNegativeMoneySchema.nullable().optional(),
+  lastSalePriceIncl: nonNegativeMoneySchema.nullable().optional(),
   lastSoldAt: z.string().datetime().nullable(),
   packaging: packagingDefinitionSchema,
   parentItemId: z.string().trim().min(1),
@@ -127,16 +131,37 @@ export const openingBalanceInputSchema = z.object({
   unitCost: nonNegativeMoneySchema
 });
 
-export const openingBalanceEntrySchema = z.object({
+export const grvReceiptInputSchema = z.object({
+  note: z.string().trim().min(1).nullable().optional(),
+  occurredAt: z.string().datetime(),
+  quantity: z.number().finite().gt(0),
+  referenceId: z.string().trim().min(1).nullable().optional(),
+  referenceNumber: z.string().trim().min(1).nullable().optional(),
+  unitCost: nonNegativeMoneySchema
+});
+
+export const invoiceIssueInputSchema = z.object({
+  note: z.string().trim().min(1).nullable().optional(),
+  occurredAt: z.string().datetime(),
+  quantity: z.number().finite().gt(0),
+  referenceId: z.string().trim().min(1).nullable().optional(),
+  referenceNumber: z.string().trim().min(1).nullable().optional()
+  ,unitSalePriceExcl: nonNegativeMoneySchema.nullable().optional()
+  ,unitSalePriceIncl: nonNegativeMoneySchema.nullable().optional()
+});
+
+export const stockTransactionSchema = z.object({
   id: z.string().trim().min(1),
   companyId: z.string().trim().min(1),
   createdAt: z.string().datetime(),
   note: z.string().trim().min(1).nullable(),
   occurredAt: z.string().datetime(),
   quantity: nonNegativeQuantitySchema,
+  referenceId: z.string().trim().min(1).nullable(),
+  referenceNumber: z.string().trim().min(1).nullable(),
   skuId: z.string().trim().min(1),
-  type: z.literal("opening_balance"),
-  unitCost: nonNegativeMoneySchema
+  type: stockTransactionTypeSchema,
+  unitCost: nonNegativeMoneySchema.nullable()
 });
 
 export const stockHistorySummarySchema = z.object({
@@ -187,5 +212,8 @@ export type UpdateStockSkuInputDto = z.infer<typeof updateStockSkuInputSchema>;
 export type StockSkuDto = z.infer<typeof stockSkuSchema>;
 export type StockMasterRowDto = z.infer<typeof stockMasterRowSchema>;
 export type OpeningBalanceInputDto = z.infer<typeof openingBalanceInputSchema>;
+export type GrvReceiptInputDto = z.infer<typeof grvReceiptInputSchema>;
+export type InvoiceIssueInputDto = z.infer<typeof invoiceIssueInputSchema>;
+export type StockTransactionDto = z.infer<typeof stockTransactionSchema>;
 export type StockHistorySummaryDto = z.infer<typeof stockHistorySummarySchema>;
 export type CompanyContextHeadersDto = z.infer<typeof companyContextHeadersSchema>;

@@ -3,6 +3,7 @@ import { type FastifyInstance } from "fastify";
 import { buildServer } from "./app.js";
 import { AuthService } from "./auth-service.js";
 import { readApiRuntimeConfig, type ApiRuntimeConfig } from "./config.js";
+import { PlatformSetupService } from "./platform-setup-service.js";
 import {
   createRepositoryRuntime,
   type RepositoryRuntime
@@ -26,10 +27,12 @@ export async function createApiAppRuntime(
     refreshTokenTtlDays: config.authRefreshTokenTtlDays,
     repositories: repositoryRuntime.platformRepositories
   });
+  const setupService = new PlatformSetupService(repositoryRuntime.platformRepositories);
   const server = buildServer({
     allowLegacyContextHeaders: config.allowLegacyContextHeaders,
     allowedOrigins: config.allowedOrigins,
     authService,
+    setupService,
     repositories: repositoryRuntime.stockRepositories
   });
 

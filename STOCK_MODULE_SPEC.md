@@ -20,7 +20,7 @@ Included in v1:
 - department assignment
 - primary supplier linkage
 - barcode, stock code, and supplier reference capture
-- packaging and conversion capture
+- simplified size and quantity capture
 - price tiers `P1-P5`
 - inclusive-to-exclusive price calculation
 - opening balance capture
@@ -29,15 +29,14 @@ Included in v1:
 
 Explicitly out of scope for v1:
 
-- full stock movement operations
-- invoice capture workflow
-- GRV capture workflow
+- full invoice capture workflow
+- full GRV capture workflow
 - batch tracking
 - expiry tracking
 - serial-number tracking
 - multiple warehouses
 - bin locations
-- advanced permissions
+- enterprise-grade approval and permission hierarchies
 
 ## Domain Language
 
@@ -84,18 +83,15 @@ Each SKU stores the selected attribute/value pairs that define it.
 
 ### Packaging
 
-Packaging must be stored in two forms:
+Packaging entry in v1 should be operator-friendly and simple.
 
-- human-readable label, for example `12x100ml`, `12x12x100ml`, `5kg`
-- structured conversion data for quantity logic and reporting
+Users should maintain:
 
-Minimum structured packaging fields:
+- a quantity field, for example `12x100`, `12x12x100`, `5`, `15`
+- a `UoM` value, for example `ml`, `l`, `kg`, `ea`
+- a unit price field
 
-- `packLabel`
-- `baseUom`
-- `conversionFactor`
-
-Optional structured values may be stored when available, but the label must still be preserved exactly as entered for operator familiarity.
+The system may still derive internal conversion values for stock calculations, but operators should not be required to maintain a separate conversion-factor field directly.
 
 ### Department
 
@@ -160,35 +156,41 @@ Provide a browseable master list of all sellable SKUs with fast access to key st
 
 - department
 - stock code
-- barcode
-- supplier reference
 - description / item name
 - quantity
 - `P1 incl`
 - `P1 excl`
-- `P2 incl`
-- `P2 excl`
-- `P3 incl`
-- `P3 excl`
-- `P4 incl`
-- `P4 excl`
-- `P5 incl`
-- `P5 excl`
+- barcode
+- supplier reference
+- status
 
 ### Expanded Detail Area
 
-When a row is selected or expanded, show:
+When a row is selected, show detail beneath the main stock table, not beside it.
+
+Detail should include:
 
 - first sold
 - last sold
 - first purchase
 - last purchase
 - current on hand
+- full pricing visibility for `P1` through `P5`
+- quantity, `UoM`, and unit price
+- supplier reference
+- variant attributes
 
 ### Maintenance Flow
 
 - Stock master is a list and browsing surface
-- Create and edit actions open a dedicated detail form or detail panel
+- New department, new parent item, and new SKU actions open popup forms
+- Parent-item creation should include the first SKU form in the same popup flow
+- Creating future SKUs under an existing parent item should auto-populate:
+  - supplier reference
+  - quantity
+  - `UoM`
+  - unit price
+  - costs and selling prices
 - Inline editing in the main grid is not part of v1
 
 ### Active Status Behavior
@@ -206,6 +208,7 @@ When a row is selected or expanded, show:
 - item name / base description
 - department ID
 - status
+- reusable first-SKU defaults captured through the parent-item creation workflow
 
 ### SKU Fields
 
@@ -218,9 +221,10 @@ When a row is selected or expanded, show:
 - supplier reference
 - description / item name
 - variant attributes
-- pack label
-- base UOM
-- conversion factor
+- quantity label
+- `UoM`
+- derived quantity conversion value
+- unit price
 - quantity on hand
 - base-unit quantity
 - `P1 incl` through `P5 incl`
@@ -253,8 +257,9 @@ Future module responsibilities:
 
 Until those modules exist:
 
-- current on-hand starts from opening balance data
-- sold/purchase history fields may remain empty
+- current on-hand is derived from opening balance and stock movement records
+- stock already exposes movement hooks for future invoice issue and GRV receipt publishing
+- sold/purchase history fields remain empty only where no stock-affecting transactions have been recorded yet
 
 ## Validation Rules
 
@@ -271,13 +276,15 @@ Until those modules exist:
 - v1 is multi-user
 - v1 is multi-company
 - company data is isolated by database
-- v1 role direction is basic roles:
+- current pilot roles:
   - admin
+  - stock manager
   - standard user
 
-Expected role behavior in v1:
+Expected role behavior in the current pilot scope:
 
 - admin can create, edit, deactivate, and capture opening balances
+- stock manager can maintain SKUs and opening balances but cannot maintain departments
 - standard user can view stock master and item detail
 
 ## Suggested Search And Filtering Expectations

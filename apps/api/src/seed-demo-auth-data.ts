@@ -12,6 +12,7 @@ export interface DemoCompanySeed {
 export interface DemoAuthSeedResult {
   adminUsername: string;
   companies: DemoCompanySeed[];
+  stockManagerUsername: string;
   standardUsername: string;
 }
 
@@ -37,8 +38,9 @@ export async function seedDemoAuthData(
     await repositories.companies.upsert(company);
   }
 
-  const [adminPasswordHash, standardPasswordHash] = await Promise.all([
+  const [adminPasswordHash, stockManagerPasswordHash, standardPasswordHash] = await Promise.all([
     bcrypt.hash(config.demoAdminPassword, 10),
+    bcrypt.hash(config.demoStockManagerPassword, 10),
     bcrypt.hash(config.demoStandardPassword, 10)
   ]);
 
@@ -56,6 +58,13 @@ export async function seedDemoAuthData(
     passwordHash: standardPasswordHash,
     status: "active",
     username: config.demoStandardUsername.trim().toLowerCase()
+  });
+  const stockManagerUser = await repositories.users.upsert({
+    displayName: "Demo Stock Manager",
+    id: "demo-user-stock-manager",
+    passwordHash: stockManagerPasswordHash,
+    status: "active",
+    username: config.demoStockManagerUsername.trim().toLowerCase()
   });
 
   await repositories.userCompanies.upsert({
@@ -76,10 +85,17 @@ export async function seedDemoAuthData(
     role: "standard_user",
     userId: standardUser.id
   });
+  await repositories.userCompanies.upsert({
+    companyId: primaryCompany!.id,
+    id: "membership-stock-manager-primary",
+    role: "stock_manager",
+    userId: stockManagerUser.id
+  });
 
   return {
     adminUsername: adminUser.username,
     companies,
+    stockManagerUsername: stockManagerUser.username,
     standardUsername: standardUser.username
   };
 }

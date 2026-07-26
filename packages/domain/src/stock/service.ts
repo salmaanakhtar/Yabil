@@ -7,8 +7,13 @@ import type {
   CreateParentItemInput,
   CreateStockSkuInput,
   Department,
+  GrvReceiptInput,
+  GrvLine,
+  InvoiceIssueInput,
   OpeningBalanceInput,
   ParentItem,
+  StockTransaction,
+  StockTransactionType,
   StockHistorySummary,
   StockMasterFilters,
   StockMasterRow,
@@ -138,46 +143,137 @@ export class StockCatalogService {
     skuId: string,
     input: OpeningBalanceInput
   ): Promise<StockHistorySummary> {
-    const sku = await this.getStockSku(companyId, skuId);
-
-    if (sku.status !== "active") {
-      throw new ValidationError("Opening balances can only be recorded for active SKUs.");
-    }
-
     if (input.quantity < 0) {
       throw new ValidationError("Opening balance quantity cannot be negative.");
     }
 
     this.ensureMoneyIsNonNegative(input.unitCost, "Opening balance unit cost");
 
-    await this.repositories.stockTransactions.createOpeningBalance(companyId, {
-      companyId,
-      createdAt: new Date().toISOString(),
+    return this.recordTransaction(companyId, skuId, {
       note: input.note ?? null,
       occurredAt: input.occurredAt,
-      quantity: roundCurrency(input.quantity),
-      skuId,
+      quantity: input.quantity,
+      referenceId: null,
+      referenceNumber: null,
       type: "opening_balance",
-      unitCost: roundCurrency(input.unitCost)
+      unitCost: input.unitCost
     });
+  }
 
-    const currentOnHand = await this.calculateCurrentOnHand(companyId, skuId);
+  async recordGrvReceipt(
+    companyId: string,
+    skuId: string,
+    input: GrvReceiptInput
+  ): Promise<StockHistorySummary> {
+    this.ensureMoneyIsNonNegative(input.unitCost, "GRV unit cost");
 
-    await this.repositories.stockSkus.updateSnapshot(companyId, {
-      ...sku,
-      baseUnitQuantity: roundCurrency(currentOnHand * sku.packaging.conversionFactor),
-      lastCost: roundCurrency(input.unitCost),
-      quantityOnHand: roundCurrency(currentOnHand),
-      updatedAt: new Date().toISOString()
+    return this.recordTransaction(companyId, skuId, {
+      note: input.note ?? null,
+      occurredAt: input.occurredAt,
+      quantity: input.quantity,
+      referenceId: input.referenceId ?? null,
+      referenceNumber: input.referenceNumber ?? null,
+      type: "grv_receipt",
+      unitCost: input.unitCost
     });
+  }
 
-    const summary = await this.repositories.stockReadModels.buildHistorySummary(companyId, skuId);
+  async recordInvoiceIssue(
+    companyId: string,
+    skuId: string,
+    input: InvoiceIssueInput
+  ): Promise<StockHistorySummary> {
+    return this.recordTransaction(companyId, skuId, {
+      note: input.note ?? null,
+      occurredAt: input.occurredAt,
+      quantity: input.quantity,
+      referenceId: input.referenceId ?? null,
+      referenceNumber: input.referenceNumber ?? null,
+      type: "invoice_issue",
+      unitCost: null,
+      unitSalePriceExcl: input.unitSalePriceExcl ?? null,
+      unitSalePriceIncl: input.unitSalePriceIncl ?? null
+    });
+  }
 
-    if (!summary) {
-      throw new NotFoundError(`History summary for SKU ${skuId} was not found.`);
+  async replaceGrvReceipt(
+    companyId: string,
+    referenceId: string,
+    referenceNumber: string,
+    occurredAt: string,
+    lines: GrvLine[]
+  ): Promise<void> {
+    const previous = await this.repositories.stockTransactions.listForReference?.(companyId, referenceId) ?? [];
+    const skuIds = new Set([...previous.map((entry) => entry.skuId), ...lines.map((line) => line.skuId)]);
+
+    for (const skuId of skuIds) {
+      const existing = await this.repositories.stockTransactions.listForSku(companyId, skuId);
+      const nextEntries: StockTransaction[] = [
+        ...existing.filter(
+          (entry) => this.isActiveTransaction(entry) && entry.referenceId !== referenceId
+        ),
+        ...lines
+          .filter((line) => line.skuId === skuId)
+          .map((line) => ({
+            companyId,
+            createdAt: new Date().toISOString(),
+            id: "pending",
+            note: `GRV ${referenceNumber}`,
+            occurredAt,
+            quantity: line.quantity,
+            referenceId,
+            referenceNumber,
+            skuId,
+            status: "active" as const,
+            type: "grv_receipt" as const,
+            unitCost: line.unitCostExcl
+          }))
+      ];
+
+      if (this.calculateCurrentOnHand(nextEntries) < 0) {
+        throw new ValidationError("GRV changes would reduce current on hand below zero.");
+      }
     }
 
-    return summary;
+    await this.repositories.stockTransactions.reverseForReference?.(companyId, referenceId);
+
+    for (const line of lines) {
+      await this.repositories.stockTransactions.create(companyId, {
+        companyId,
+        createdAt: new Date().toISOString(),
+        note: `GRV ${referenceNumber}`,
+        occurredAt,
+        quantity: roundCurrency(line.quantity),
+        referenceId,
+        referenceNumber,
+        skuId: line.skuId,
+        status: "active",
+        type: "grv_receipt",
+        unitCost: roundCurrency(line.unitCostExcl)
+      });
+    }
+
+    await Promise.all([...skuIds].map((skuId) => this.refreshStockSnapshot(companyId, skuId)));
+  }
+
+  async reverseGrvReceipt(companyId: string, referenceId: string): Promise<void> {
+    const previous = await this.repositories.stockTransactions.listForReference?.(companyId, referenceId) ?? [];
+    await this.repositories.stockTransactions.reverseForReference?.(companyId, referenceId);
+    await Promise.all(
+      [...new Set(previous.map((entry) => entry.skuId))].map((skuId) =>
+        this.refreshStockSnapshot(companyId, skuId)
+      )
+    );
+  }
+
+  async reverseInvoiceIssue(companyId: string, referenceId: string): Promise<void> {
+    const previous = await this.repositories.stockTransactions.listForReference?.(companyId, referenceId) ?? [];
+    await this.repositories.stockTransactions.reverseForReference?.(companyId, referenceId);
+    await Promise.all(
+      [...new Set(previous.map((entry) => entry.skuId))].map((skuId) =>
+        this.refreshStockSnapshot(companyId, skuId)
+      )
+    );
   }
 
   async deactivateStockSku(companyId: string, skuId: string): Promise<StockSku> {
@@ -187,21 +283,165 @@ export class StockCatalogService {
   async getHistorySummary(companyId: string, skuId: string): Promise<StockHistorySummary> {
     await this.getStockSku(companyId, skuId);
 
-    const summary = await this.repositories.stockReadModels.buildHistorySummary(companyId, skuId);
+    const transactions = await this.repositories.stockTransactions.listForSku(companyId, skuId);
+    return this.summarizeTransactions(transactions);
+  }
 
-    if (!summary) {
-      throw new NotFoundError(`History summary for SKU ${skuId} was not found.`);
+  private async recordTransaction(
+    companyId: string,
+    skuId: string,
+    input: {
+      note: string | null;
+      occurredAt: string;
+      quantity: number;
+      referenceId: string | null;
+      referenceNumber: string | null;
+      type: StockTransactionType;
+      unitCost: number | null;
+      unitSalePriceExcl?: number | null;
+      unitSalePriceIncl?: number | null;
     }
+  ): Promise<StockHistorySummary> {
+    const sku = await this.getStockSku(companyId, skuId);
+
+    if (sku.status !== "active") {
+      throw new ValidationError("Stock movements can only be recorded for active SKUs.");
+    }
+
+    if (input.quantity <= 0) {
+      throw new ValidationError("Stock movement quantity must be greater than zero.");
+    }
+
+    const existingTransactions = await this.repositories.stockTransactions.listForSku(companyId, skuId);
+    const projectedCurrentOnHand = this.calculateCurrentOnHand([
+      ...existingTransactions,
+      {
+        companyId,
+        createdAt: new Date().toISOString(),
+        id: "pending",
+        note: input.note,
+        occurredAt: input.occurredAt,
+        quantity: roundCurrency(input.quantity),
+        referenceId: input.referenceId,
+        referenceNumber: input.referenceNumber,
+        skuId,
+        status: "active",
+        type: input.type,
+        unitCost: input.unitCost !== null ? roundCurrency(input.unitCost) : null,
+        unitSalePriceExcl: input.unitSalePriceExcl !== undefined && input.unitSalePriceExcl !== null ? roundCurrency(input.unitSalePriceExcl) : null,
+        unitSalePriceIncl: input.unitSalePriceIncl !== undefined && input.unitSalePriceIncl !== null ? roundCurrency(input.unitSalePriceIncl) : null
+      }
+    ]);
+
+    if (projectedCurrentOnHand < 0) {
+      throw new ValidationError("Stock movement would reduce current on hand below zero.");
+    }
+
+    await this.repositories.stockTransactions.create(companyId, {
+      companyId,
+      createdAt: new Date().toISOString(),
+      note: input.note,
+      occurredAt: input.occurredAt,
+      quantity: roundCurrency(input.quantity),
+      referenceId: input.referenceId,
+      referenceNumber: input.referenceNumber,
+      skuId,
+      status: "active",
+      type: input.type,
+      unitCost: input.unitCost !== null ? roundCurrency(input.unitCost) : null,
+      unitSalePriceExcl: input.unitSalePriceExcl !== undefined && input.unitSalePriceExcl !== null ? roundCurrency(input.unitSalePriceExcl) : null,
+      unitSalePriceIncl: input.unitSalePriceIncl !== undefined && input.unitSalePriceIncl !== null ? roundCurrency(input.unitSalePriceIncl) : null
+    });
+
+    const summary = await this.refreshStockSnapshot(companyId, skuId, sku);
 
     return summary;
   }
 
-  private async calculateCurrentOnHand(companyId: string, skuId: string): Promise<number> {
-    const openingBalances = await this.repositories.stockTransactions.listForSku(companyId, skuId);
-
+  private calculateCurrentOnHand(transactions: StockTransaction[]): number {
     return roundCurrency(
-      openingBalances.reduce((total, entry) => total + entry.quantity, 0)
+      transactions.filter((transaction) => this.isActiveTransaction(transaction)).reduce((total, transaction) => {
+        if (transaction.type === "invoice_issue") {
+          return total - transaction.quantity;
+        }
+
+        return total + transaction.quantity;
+      }, 0)
     );
+  }
+
+  private summarizeTransactions(transactions: StockTransaction[]): StockHistorySummary {
+    const purchaseDates = transactions
+      .filter((transaction) => this.isActiveTransaction(transaction) && transaction.type === "grv_receipt")
+      .map((transaction) => transaction.occurredAt)
+      .sort();
+    const soldDates = transactions
+      .filter((transaction) => this.isActiveTransaction(transaction) && transaction.type === "invoice_issue")
+      .map((transaction) => transaction.occurredAt)
+      .sort();
+
+    return {
+      currentOnHand: this.calculateCurrentOnHand(transactions),
+      firstPurchasedAt: purchaseDates[0] ?? null,
+      firstSoldAt: soldDates[0] ?? null,
+      lastPurchasedAt: purchaseDates[purchaseDates.length - 1] ?? null,
+      lastSoldAt: soldDates[soldDates.length - 1] ?? null
+    };
+  }
+
+  private findLatestInboundUnitCost(transactions: StockTransaction[]): number | null {
+    const latestInbound = transactions
+      .filter(
+        (transaction) =>
+          this.isActiveTransaction(transaction) &&
+          (transaction.type === "opening_balance" || transaction.type === "grv_receipt") &&
+          transaction.unitCost !== null
+      )
+      .sort((left, right) => left.occurredAt.localeCompare(right.occurredAt))
+      .at(-1);
+
+    return latestInbound?.unitCost ?? null;
+  }
+
+  private findLatestSalePrice(transactions: StockTransaction[]): { excl: number | null; incl: number | null; occurredAt: string | null } {
+    const latest = transactions
+      .filter((transaction) => this.isActiveTransaction(transaction) && transaction.type === "invoice_issue")
+      .sort((left, right) => `${left.occurredAt}-${left.createdAt}`.localeCompare(`${right.occurredAt}-${right.createdAt}`))
+      .at(-1);
+    return { excl: latest?.unitSalePriceExcl ?? null, incl: latest?.unitSalePriceIncl ?? null, occurredAt: latest?.occurredAt ?? null };
+  }
+
+  private async refreshStockSnapshot(
+    companyId: string,
+    skuId: string,
+    knownSku?: StockSku
+  ): Promise<StockHistorySummary> {
+    const sku = knownSku ?? (await this.getStockSku(companyId, skuId));
+    const transactions = await this.repositories.stockTransactions.listForSku(companyId, skuId);
+    const summary = this.summarizeTransactions(transactions);
+    const latestInboundUnitCost = this.findLatestInboundUnitCost(transactions);
+    const latestSalePrice = this.findLatestSalePrice(transactions);
+
+    await this.repositories.stockSkus.updateSnapshot(companyId, {
+      ...sku,
+      baseUnitQuantity: roundCurrency(summary.currentOnHand * sku.packaging.conversionFactor),
+      firstPurchasedAt: summary.firstPurchasedAt,
+      firstSoldAt: summary.firstSoldAt,
+      lastCost: latestInboundUnitCost ?? sku.lastCost,
+      lastPurchasedAt: summary.lastPurchasedAt,
+      lastSaleAt: latestSalePrice.occurredAt,
+      lastSalePriceExcl: latestSalePrice.excl,
+      lastSalePriceIncl: latestSalePrice.incl,
+      lastSoldAt: summary.lastSoldAt,
+      quantityOnHand: roundCurrency(summary.currentOnHand),
+      updatedAt: new Date().toISOString()
+    });
+
+    return summary;
+  }
+
+  private isActiveTransaction(transaction: StockTransaction): boolean {
+    return transaction.status !== "reversed";
   }
 
   private async ensureParentItemExists(companyId: string, parentItemId: string): Promise<void> {

@@ -18,6 +18,7 @@ async function createWindow() {
   });
 
   window.once("ready-to-show", () => {
+    window.maximize();
     window.show();
   });
 

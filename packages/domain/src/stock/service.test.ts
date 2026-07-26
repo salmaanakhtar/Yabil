@@ -7,7 +7,7 @@ import type {
   CreateParentItemInput,
   CreateStockSkuInput,
   Department,
-  OpeningBalanceEntry,
+  StockTransaction,
   ParentItem,
   StockHistorySummary,
   StockMasterFilters,
@@ -21,7 +21,7 @@ function createInMemoryBundle(): StockRepositoryBundle {
   const departments = new Map<string, Department[]>();
   const parentItems = new Map<string, ParentItem[]>();
   const skus = new Map<string, StockSku[]>();
-  const transactions = new Map<string, OpeningBalanceEntry[]>();
+  const transactions = new Map<string, StockTransaction[]>();
 
   const getBucket = <T>(store: Map<string, T[]>, companyId: string): T[] => {
     const existing = store.get(companyId);
@@ -268,8 +268,8 @@ function createInMemoryBundle(): StockRepositoryBundle {
       }
     },
     stockTransactions: {
-      async createOpeningBalance(companyId, entry) {
-        const next: OpeningBalanceEntry = {
+      async create(companyId, entry) {
+        const next: StockTransaction = {
           ...entry,
           id: crypto.randomUUID()
         };
@@ -280,7 +280,15 @@ function createInMemoryBundle(): StockRepositoryBundle {
       async listForSku(companyId, skuId) {
         return getBucket(transactions, companyId).filter((item) => item.skuId === skuId);
       }
-    }
+    },
+    // GRV repositories are not exercised by the stock-service fixture.
+    suppliers: {} as StockRepositoryBundle["suppliers"],
+    grvs: {} as StockRepositoryBundle["grvs"],
+    customers: {} as StockRepositoryBundle["customers"],
+    salesOrders: {} as StockRepositoryBundle["salesOrders"],
+    invoices: {} as StockRepositoryBundle["invoices"],
+    accountPayments: {} as StockRepositoryBundle["accountPayments"],
+    salesDocumentNumbers: {} as StockRepositoryBundle["salesDocumentNumbers"]
   };
 }
 
@@ -372,6 +380,145 @@ describe("StockCatalogService", () => {
     const refreshed = await service.getStockSku(companyId, sku.id);
     expect(refreshed.baseUnitQuantity).toBe(9600);
     expect(refreshed.quantityOnHand).toBe(4);
+  });
+
+  it("derives sold and purchase summary fields from stock movements", async () => {
+    const service = new StockCatalogService(createInMemoryBundle());
+    const companyId = "company-phase-6";
+    const department = await service.createDepartment(companyId, {
+      code: "BEV",
+      name: "Beverages"
+    });
+    const parentItem = await service.createParentItem(companyId, {
+      departmentId: department.id,
+      itemName: "Cola"
+    });
+    const sku = await service.createStockSku(companyId, {
+      barcode: "600100000022",
+      description: "Cola Mixed Case",
+      lastCost: 10,
+      packaging: {
+        baseUom: "ml",
+        conversionFactor: 1200,
+        packLabel: "12x100ml"
+      },
+      parentItemId: parentItem.id,
+      pricesIncl: {
+        p1: 12,
+        p2: 13,
+        p3: 14,
+        p4: 15,
+        p5: 16
+      },
+      stockCode: "COLA-MIX-12X100",
+      variantAttributes: [
+        { name: "flavour", value: "Mixed" }
+      ]
+    });
+
+    await service.recordOpeningBalance(companyId, sku.id, {
+      note: "Take-on",
+      occurredAt: "2026-06-28T09:00:00.000Z",
+      quantity: 10,
+      unitCost: 9
+    });
+    await service.recordGrvReceipt(companyId, sku.id, {
+      note: "GRV 1001",
+      occurredAt: "2026-06-30T08:00:00.000Z",
+      quantity: 5,
+      referenceId: "grv-1001",
+      referenceNumber: "GRV-1001",
+      unitCost: 11
+    });
+    await service.recordGrvReceipt(companyId, sku.id, {
+      note: "GRV 1002",
+      occurredAt: "2026-07-01T08:00:00.000Z",
+      quantity: 3,
+      referenceId: "grv-1002",
+      referenceNumber: "GRV-1002",
+      unitCost: 12
+    });
+    await service.recordInvoiceIssue(companyId, sku.id, {
+      note: "Invoice 2001",
+      occurredAt: "2026-07-01T10:00:00.000Z",
+      quantity: 4,
+      referenceId: "inv-2001",
+      referenceNumber: "INV-2001"
+    });
+    const summary = await service.recordInvoiceIssue(companyId, sku.id, {
+      note: "Invoice 2002",
+      occurredAt: "2026-07-02T10:00:00.000Z",
+      quantity: 2,
+      referenceId: "inv-2002",
+      referenceNumber: "INV-2002"
+    });
+
+    expect(summary.currentOnHand).toBe(12);
+    expect(summary.firstPurchasedAt).toBe("2026-06-30T08:00:00.000Z");
+    expect(summary.lastPurchasedAt).toBe("2026-07-01T08:00:00.000Z");
+    expect(summary.firstSoldAt).toBe("2026-07-01T10:00:00.000Z");
+    expect(summary.lastSoldAt).toBe("2026-07-02T10:00:00.000Z");
+
+    const refreshed = await service.getStockSku(companyId, sku.id);
+    expect(refreshed.quantityOnHand).toBe(12);
+    expect(refreshed.baseUnitQuantity).toBe(14400);
+    expect(refreshed.lastCost).toBe(12);
+    expect(refreshed.firstPurchasedAt).toBe("2026-06-30T08:00:00.000Z");
+    expect(refreshed.lastSoldAt).toBe("2026-07-02T10:00:00.000Z");
+  });
+
+  it("blocks invoice issues that would drive stock below zero", async () => {
+    const service = new StockCatalogService(createInMemoryBundle());
+    const companyId = "company-phase-6-negative";
+    const department = await service.createDepartment(companyId, {
+      code: "BEV",
+      name: "Beverages"
+    });
+    const parentItem = await service.createParentItem(companyId, {
+      departmentId: department.id,
+      itemName: "Cola"
+    });
+    const sku = await service.createStockSku(companyId, {
+      barcode: "600100000023",
+      description: "Cola Zero",
+      lastCost: 8,
+      packaging: {
+        baseUom: "ml",
+        conversionFactor: 1200,
+        packLabel: "12x100ml"
+      },
+      parentItemId: parentItem.id,
+      pricesIncl: {
+        p1: 10,
+        p2: 11,
+        p3: 12,
+        p4: 13,
+        p5: 14
+      },
+      stockCode: "COLA-ZERO-12X100",
+      variantAttributes: [
+        { name: "flavour", value: "Zero" }
+      ]
+    });
+
+    await service.recordOpeningBalance(companyId, sku.id, {
+      note: "Take-on",
+      occurredAt: "2026-06-28T09:00:00.000Z",
+      quantity: 2,
+      unitCost: 8
+    });
+
+    await expect(
+      service.recordInvoiceIssue(companyId, sku.id, {
+        note: "Invoice 3001",
+        occurredAt: "2026-07-02T10:00:00.000Z",
+        quantity: 3,
+        referenceId: "inv-3001",
+        referenceNumber: "INV-3001"
+      })
+    ).rejects.toMatchObject({
+      code: "validation_error"
+    });
   });
 
   it("rejects duplicate stock codes within a company", async () => {

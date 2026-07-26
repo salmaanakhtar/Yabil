@@ -1,6 +1,7 @@
 import type {
   AuthSessionDto,
-  LoginInputDto
+  LoginInputDto,
+  StockPermissionDto
 } from "@yabil/contracts";
 import {
   createContext,
@@ -24,6 +25,8 @@ import {
 } from "../lib/auth-api";
 
 interface AuthContextValue {
+  activePermissions: StockPermissionDto[];
+  hasPermission(permission: StockPermissionDto): boolean;
   isAdmin: boolean;
   isLoading: boolean;
   login(input: LoginInputDto): Promise<AuthSessionDto>;
@@ -65,14 +68,22 @@ export function AuthProvider({ children }: PropsWithChildren) {
   }, []);
 
   const value = useMemo<AuthContextValue>(
-    () => ({
-      isAdmin: storedSession?.session.activeRole === "admin",
-      isLoading,
-      login,
-      logout,
-      selectCompany,
-      session: storedSession?.session ?? null
-    }),
+    () => {
+      const activePermissions = storedSession?.session.activePermissions ?? [];
+
+      return {
+        activePermissions,
+        hasPermission(permission) {
+          return activePermissions.includes(permission);
+        },
+        isAdmin: storedSession?.session.activeRole === "admin",
+        isLoading,
+        login,
+        logout,
+        selectCompany,
+        session: storedSession?.session ?? null
+      };
+    },
     [isLoading, storedSession]
   );
 

@@ -1,9 +1,11 @@
 import type { PRICE_TIER_KEYS } from "./constants.js";
 
 export type EntityStatus = "active" | "inactive";
-export type UserRole = "admin" | "standard_user";
+export type UserRole = "admin" | "standard_user" | "stock_manager";
 export type PriceTierKey = (typeof PRICE_TIER_KEYS)[number];
 export type StockMasterSortKey = "department" | "description" | "stockCode";
+export type StockTransactionType = "grv_receipt" | "invoice_issue" | "opening_balance";
+export type StockTransactionStatus = "active" | "reversed";
 
 export interface Department {
   id: string;
@@ -53,10 +55,14 @@ export interface StockSku {
   firstSoldAt: string | null;
   lastCost: number;
   lastPurchasedAt: string | null;
+  lastSalePriceExcl?: number | null;
+  lastSalePriceIncl?: number | null;
+  lastSaleAt?: string | null;
   lastSoldAt: string | null;
   packaging: PackagingDefinition;
   parentItemId: string;
   prices: PriceBook;
+  priceBaseline?: PriceBook;
   quantityOnHand: number;
   baseUnitQuantity: number;
   status: EntityStatus;
@@ -67,17 +73,300 @@ export interface StockSku {
   variantAttributes: VariantAttribute[];
 }
 
-export interface OpeningBalanceEntry {
+export interface StockTransaction {
   id: string;
   companyId: string;
   createdAt: string;
   note: string | null;
   occurredAt: string;
   quantity: number;
+  referenceId: string | null;
+  referenceNumber: string | null;
   skuId: string;
+  status: StockTransactionStatus;
+  type: StockTransactionType;
+  unitCost: number | null;
+  unitSalePriceExcl?: number | null;
+  unitSalePriceIncl?: number | null;
+}
+
+export interface Supplier {
+  billingAddress: string | null;
+  code: string;
+  companyId: string;
+  contactName: string | null;
+  createdAt: string;
+  email: string | null;
+  id: string;
+  name: string;
+  note: string | null;
+  openingBalance: number;
+  openingBalanceAt: string;
+  openingBalanceExcl: number;
+  outstandingBalance: number;
+  outstandingBalanceExcl: number;
+  phone: string | null;
+  physicalAddress: string | null;
+  remittanceAddress: string | null;
+  status: EntityStatus;
+  tradingName: string | null;
+  updatedAt: string;
+  vatNumber: string | null;
+}
+
+export type GrvStatus = "posted" | "voided";
+
+export interface GrvLine {
+  id: string;
+  priceUpdatesIncl: Partial<Record<PriceTierKey, number>>;
+  quantity: number;
+  skuDescription: string;
+  skuId: string;
+  stockCode: string;
+  unitCostExcl: number;
+  unitCostIncl: number;
+  vatAmount: number;
+}
+
+export interface GrvDocument {
+  companyId: string;
+  createdAt: string;
+  grvNumber: string;
+  id: string;
+  lines: GrvLine[];
+  note: string | null;
+  receivedAt: string;
+  status: GrvStatus;
+  subtotalExcl: number;
+  supplierId: string;
+  supplierName: string;
+  supplierReference: string;
+  totalIncl: number;
+  updatedAt: string;
+  vatAmount: number;
+  voidedAt: string | null;
+}
+
+export interface CreateSupplierInput {
+  billingAddress?: string | null;
+  code: string;
+  contactName?: string | null;
+  email?: string | null;
+  name: string;
+  note?: string | null;
+  openingBalance?: number;
+  openingBalanceAt?: string;
+  phone?: string | null;
+  physicalAddress?: string | null;
+  remittanceAddress?: string | null;
+  tradingName?: string | null;
+  vatNumber?: string | null;
+}
+
+export interface UpdateSupplierInput {
+  billingAddress?: string | null;
+  code?: string;
+  contactName?: string | null;
+  email?: string | null;
+  name?: string;
+  note?: string | null;
+  openingBalance?: number;
+  openingBalanceAt?: string;
+  /** Derived internally after documents and payments change. */
+  openingBalanceExcl?: number;
+  outstandingBalance?: number;
+  outstandingBalanceExcl?: number;
+  phone?: string | null;
+  physicalAddress?: string | null;
+  remittanceAddress?: string | null;
+  status?: EntityStatus;
+  tradingName?: string | null;
+  vatNumber?: string | null;
+}
+
+export interface GrvLineInput {
+  priceUpdatesIncl?: Partial<Record<PriceTierKey, number>>;
+  quantity: number;
+  skuId: string;
+  unitCostExcl?: number;
+  unitCostIncl?: number;
+}
+
+export interface CreateGrvInput {
+  lines: GrvLineInput[];
+  note?: string | null;
+  receivedAt: string;
+  supplierId: string;
+  supplierReference: string;
+}
+
+export type UpdateGrvInput = CreateGrvInput;
+
+export interface GrvFilters {
+  search?: string;
+  status?: GrvStatus | "all";
+  supplierId?: string;
+}
+
+export interface Customer {
+  billingAddress: string | null;
+  code: string;
+  companyId: string;
+  contactName: string | null;
+  createdAt: string;
+  defaultPriceTier: PriceTierKey;
+  deliveryAddress: string | null;
+  email: string | null;
+  id: string;
+  name: string;
+  note: string | null;
+  openingBalance: number;
+  openingBalanceAt: string;
+  openingBalanceExcl: number;
+  outstandingBalance: number;
+  outstandingBalanceExcl: number;
+  phone: string | null;
+  physicalAddress: string | null;
+  remittanceAddress: string | null;
+  status: EntityStatus;
+  terms: string | null;
+  tradingName: string | null;
+  updatedAt: string;
+  vatNumber: string | null;
+}
+
+export interface CreateCustomerInput {
+  billingAddress?: string | null;
+  code: string;
+  contactName?: string | null;
+  defaultPriceTier: PriceTierKey;
+  deliveryAddress?: string | null;
+  email?: string | null;
+  name: string;
+  note?: string | null;
+  openingBalance?: number;
+  openingBalanceAt?: string;
+  phone?: string | null;
+  physicalAddress?: string | null;
+  remittanceAddress?: string | null;
+  terms?: string | null;
+  tradingName?: string | null;
+  vatNumber?: string | null;
+}
+export interface UpdateCustomerInput extends Partial<CreateCustomerInput> {
+  openingBalanceExcl?: number;
+  outstandingBalance?: number;
+  outstandingBalanceExcl?: number;
+  status?: EntityStatus;
+}
+export interface SalesLineInput {
+  boxCount?: number;
+  quantity: number;
+  skuId: string;
+  unitPriceIncl?: number;
+  weightKg?: number;
+}
+export interface SalesLine extends Required<SalesLineInput> {
+  id: string;
+  skuDescription: string;
+  stockCode: string;
+  unitPriceExcl: number;
+  uom: string;
+  vatAmount: number;
+}
+export interface SalesDocumentBase {
+  companyId: string; createdAt: string; customerBillingAddress: string | null; customerCode: string;
+  customerContactName: string | null; customerDeliveryAddress: string | null; customerEmail: string | null;
+  customerId: string; customerName: string; customerPhone: string | null; customerReference: string;
+  customerTerms: string | null; customerVatNumber: string | null; discountExcl: number; lines: SalesLine[];
+  note: string | null; orderDate: string; preparedBy: string; salesRepresentative: string; station: string;
+  subtotalExcl: number; totalBoxes: number; totalIncl: number; totalWeightKg: number; updatedAt: string;
+  vatAmount: number; warehouseCode: string;
+}
+export interface SalesOrderDocument extends SalesDocumentBase { id: string; salesOrderNumber: string; }
+export interface InvoiceDocument extends SalesDocumentBase { id: string; invoiceNumber: string; issuedAt: string; sourceSalesOrderNumber: string; }
+export interface CreateSalesOrderInput {
+  customerId: string;
+  customerReference: string;
+  discountExcl?: number;
+  lines: SalesLineInput[];
+  note?: string | null;
+  orderDate: string;
+  preparedBy?: string;
+  salesRepresentative?: string;
+}
+export type UpdateSalesOrderInput = CreateSalesOrderInput;
+export interface SalesDocumentFilters { customerId?: string; search?: string; }
+
+export type AccountPartyType = "customer" | "supplier";
+export type PaymentMethod = "bank_transfer" | "card" | "cash" | "cheque" | "other";
+export type PaymentStatus = "posted" | "voided";
+
+export interface AccountPayment {
+  amount: number;
+  companyId: string;
+  createdAt: string;
+  createdByUserId: string;
+  id: string;
+  method: PaymentMethod;
+  note: string | null;
+  occurredAt: string;
+  partyCode: string;
+  partyId: string;
+  partyName: string;
+  partyType: AccountPartyType;
+  reference: string;
+  status: PaymentStatus;
+  voidedAt: string | null;
+  voidedByUserId: string | null;
+  voidReason: string | null;
+}
+
+export interface CreateAccountPaymentInput {
+  amount: number;
+  method: PaymentMethod;
+  note?: string | null;
+  occurredAt: string;
+  reference: string;
+}
+
+export interface AccountFinancialPeriod {
+  from?: string;
+  to?: string;
+}
+
+export interface AccountFinancialSummary {
+  documentCount: number;
+  documentTotalExcl: number;
+  documentTotalIncl: number;
+  outstandingExcl: number;
+  outstandingIncl: number;
+  paymentCount: number;
+  paymentTotal: number;
+  periodFrom: string | null;
+  periodTo: string | null;
+  vatTotal: number;
+}
+
+export interface AccountActivity {
+  amountExcl: number;
+  amountIncl: number;
+  occurredAt: string;
+  reference: string;
+  status: "active" | "voided";
+  type: "document" | "opening_balance" | "payment" | "payment_void";
+}
+
+export interface AccountFinancialReport {
+  activity: AccountActivity[];
+  lifetime: AccountFinancialSummary;
+  period: AccountFinancialSummary;
+}
+
+export type OpeningBalanceEntry = StockTransaction & {
   type: "opening_balance";
   unitCost: number;
-}
+};
 
 export interface StockHistorySummary {
   currentOnHand: number;
@@ -150,6 +439,25 @@ export interface OpeningBalanceInput {
   occurredAt: string;
   quantity: number;
   unitCost: number;
+}
+
+export interface GrvReceiptInput {
+  note?: string | null;
+  occurredAt: string;
+  quantity: number;
+  referenceId?: string | null;
+  referenceNumber?: string | null;
+  unitCost: number;
+}
+
+export interface InvoiceIssueInput {
+  note?: string | null;
+  occurredAt: string;
+  quantity: number;
+  referenceId?: string | null;
+  referenceNumber?: string | null;
+  unitSalePriceExcl?: number | null;
+  unitSalePriceIncl?: number | null;
 }
 
 export interface StockMasterFilters {

@@ -2,21 +2,28 @@ import {
   Button,
   InlineNotification,
   Layer,
-  Section,
   Select,
   SelectItem,
   TextArea,
   TextInput,
   Tile
 } from "@carbon/react";
-import { Add, Edit, Save, Subtract, TrashCan } from "@carbon/icons-react";
+import { Add, Edit, Save, TrashCan } from "@carbon/icons-react";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { useDeferredValue, useEffect, useState, type Dispatch, type SetStateAction } from "react";
+import {
+  useDeferredValue,
+  useEffect,
+  useState,
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction
+} from "react";
 import { PageShell } from "@yabil/ui";
 import type {
   CreateDepartmentInputDto,
   CreateParentItemInputDto,
   CreateStockSkuInputDto,
+  ParentItemDto,
   OpeningBalanceInputDto,
   StockMasterRowDto,
   StockSkuDto,
@@ -24,6 +31,7 @@ import type {
 } from "@yabil/contracts";
 
 import { useAuth } from "../auth/auth-provider";
+import { type AppModule, ModuleNavigation } from "../components/module-navigation";
 import {
   createDepartment,
   createParentItem,
@@ -47,33 +55,35 @@ interface VariantRowState {
   value: string;
 }
 
-interface DepartmentFormState {
-  code: string;
-  name: string;
-}
-
-interface ParentItemFormState {
-  departmentId: string;
-  itemName: string;
-}
-
-interface SkuFormState {
+interface SkuFormFields {
   barcode: string;
-  baseUom: string;
-  conversionFactor: string;
   description: string;
-  lastCost: string;
   p1: string;
   p2: string;
   p3: string;
   p4: string;
   p5: string;
-  packLabel: string;
-  parentItemId: string;
-  status: "active" | "inactive";
+  quantityLabel: string;
   stockCode: string;
   supplierReference: string;
+  unitPrice: string;
+  uom: string;
   variantAttributes: VariantRowState[];
+}
+
+interface DepartmentFormState {
+  code: string;
+  name: string;
+}
+
+interface ParentItemWorkflowState extends SkuFormFields {
+  departmentId: string;
+  itemName: string;
+}
+
+interface SkuFormState extends SkuFormFields {
+  parentItemId: string;
+  status: "active" | "inactive";
 }
 
 interface OpeningBalanceFormState {
@@ -95,8 +105,19 @@ const initialOpeningBalanceForm: OpeningBalanceFormState = {
   unitCost: ""
 };
 
-export function StockWorkbenchScreen() {
-  const { isAdmin, logout, selectCompany, session } = useAuth();
+const UOM_OPTIONS = [
+  { label: "Each", value: "ea" },
+  { label: "Millilitre", value: "ml" },
+  { label: "Litre", value: "l" },
+  { label: "Gram", value: "g" },
+  { label: "Kilogram", value: "kg" },
+  { label: "Pack", value: "pack" },
+  { label: "Case", value: "case" },
+  { label: "Box", value: "box" }
+] as const;
+
+export function StockWorkbenchScreen({ onNavigate }: { onNavigate: (module: AppModule) => void }) {
+  const { hasPermission, session } = useAuth();
   const queryClient = useQueryClient();
   const [editorMode, setEditorMode] = useState<EditorMode>("none");
   const [notice, setNotice] = useState<Notice>(null);
@@ -106,15 +127,13 @@ export function StockWorkbenchScreen() {
   const [statusFilter, setStatusFilter] = useState<"active" | "all" | "inactive">("active");
   const [selectedSkuId, setSelectedSkuId] = useState<string | null>(null);
   const [departmentForm, setDepartmentForm] = useState<DepartmentFormState>(initialDepartmentForm);
-  const [parentItemForm, setParentItemForm] = useState<ParentItemFormState>({
-    departmentId: "",
-    itemName: ""
-  });
+  const [parentItemForm, setParentItemForm] = useState<ParentItemWorkflowState>(
+    createEmptyParentItemForm()
+  );
   const [skuForm, setSkuForm] = useState<SkuFormState>(createEmptySkuForm());
   const [openingBalanceForm, setOpeningBalanceForm] = useState<OpeningBalanceFormState>(
     initialOpeningBalanceForm
   );
-  const [companySelection, setCompanySelection] = useState(session?.activeCompanyId ?? "");
 
   const filters: StockMasterFiltersClient = {
     departmentId: departmentFilter,
@@ -150,45 +169,20 @@ export function StockWorkbenchScreen() {
     queryKey: ["stock-history", session?.activeCompanyId, selectedSkuId]
   });
 
-  const switchCompanyMutation = useMutation({
-    mutationFn: async (companyId: string) => {
-      await selectCompany(companyId);
-    },
-    onError: (error: Error) => setNotice({ kind: "error", message: error.message }),
-    onSuccess: async () => {
-      setEditorMode("none");
-      setNotice({ kind: "success", message: "Company switched." });
-      setSelectedSkuId(null);
-      queryClient.clear();
-    }
-  });
-
-  const logoutMutation = useMutation({
-    mutationFn: logout,
-    onError: (error: Error) => setNotice({ kind: "error", message: error.message }),
-    onSuccess: async () => {
-      queryClient.clear();
-    }
-  });
-
   useEffect(() => {
-    const firstRow = stockMasterQuery.data?.[0];
+    const rows = stockMasterQuery.data ?? [];
 
-    if (!firstRow) {
+    if (rows.length === 0) {
       if (selectedSkuId) {
         setSelectedSkuId(null);
       }
       return;
     }
 
-    if (!selectedSkuId || !stockMasterQuery.data?.some((row) => row.skuId === selectedSkuId)) {
-      setSelectedSkuId(firstRow.skuId);
+    if (selectedSkuId && !rows.some((row) => row.skuId === selectedSkuId)) {
+      setSelectedSkuId(null);
     }
   }, [selectedSkuId, stockMasterQuery.data]);
-
-  useEffect(() => {
-    setCompanySelection(session?.activeCompanyId ?? "");
-  }, [session?.activeCompanyId]);
 
   useEffect(() => {
     if (editorMode !== "sku-edit" || !selectedSkuQuery.data) {
@@ -210,16 +204,34 @@ export function StockWorkbenchScreen() {
   });
 
   const createParentItemMutation = useMutation({
-    mutationFn: (input: CreateParentItemInputDto) => createParentItem(input),
-    onError: (error: Error) => setNotice({ kind: "error", message: error.message }),
-    onSuccess: async (parentItem) => {
-      await queryClient.invalidateQueries({ queryKey: ["parent-items"] });
-      setParentItemForm({
-        departmentId: parentItem.departmentId,
-        itemName: ""
+    mutationFn: async ({
+      parentItem,
+      sku
+    }: {
+      parentItem: CreateParentItemInputDto;
+      sku: Omit<CreateStockSkuInputDto, "parentItemId">;
+    }) => {
+      const createdParentItem = await createParentItem(parentItem);
+      const createdSku = await createStockSku({
+        ...sku,
+        parentItemId: createdParentItem.id
       });
+
+      return {
+        parentItem: createdParentItem,
+        sku: createdSku
+      };
+    },
+    onError: (error: Error) => setNotice({ kind: "error", message: error.message }),
+    onSuccess: async ({ sku }) => {
+      await invalidateStockQueries(queryClient);
+      setSelectedSkuId(sku.id);
+      setParentItemForm(createEmptyParentItemForm());
       setEditorMode("none");
-      setNotice({ kind: "success", message: "Parent item created." });
+      setNotice({
+        kind: "success",
+        message: "Parent item and first SKU created."
+      });
     }
   });
 
@@ -271,161 +283,154 @@ export function StockWorkbenchScreen() {
 
   const selectedSkuRow =
     stockMasterQuery.data?.find((row) => row.skuId === selectedSkuId) ?? null;
-  const loading = departmentsQuery.isLoading || parentItemsQuery.isLoading || stockMasterQuery.isLoading;
-
+  const loading =
+    departmentsQuery.isLoading || parentItemsQuery.isLoading || stockMasterQuery.isLoading;
   const tableRows = stockMasterQuery.data ?? [];
+  const canManageDepartments = hasPermission("manage_departments");
+  const canManageParentItems = hasPermission("manage_parent_items");
+  const canManageSkus = hasPermission("manage_skus");
+  const canRecordOpeningBalances = hasPermission("record_opening_balances");
+  const canDeactivateSkus = hasPermission("deactivate_skus");
+  const canCreateParentItem = canManageParentItems && (departmentsQuery.data?.length ?? 0) > 0;
+  const canCreateSku = canManageSkus && (parentItemsQuery.data?.length ?? 0) > 0;
+  const isDetailVisible = Boolean(selectedSkuId);
+  const isBusy =
+    createDepartmentMutation.isPending ||
+    createParentItemMutation.isPending ||
+    createSkuMutation.isPending ||
+    deactivateSkuMutation.isPending ||
+    openingBalanceMutation.isPending ||
+    updateSkuMutation.isPending;
 
-  const canCreateParentItem = (departmentsQuery.data?.length ?? 0) > 0;
-  const canCreateSku = (parentItemsQuery.data?.length ?? 0) > 0;
+  async function applySkuDefaultsFromParent(parentItemId: string): Promise<void> {
+    const parentTemplate = await resolveParentTemplate(parentItemId, queryClient, tableRows);
+
+    setSkuForm((current) => ({
+      ...current,
+      parentItemId,
+      ...getTemplateFields(parentTemplate)
+    }));
+  }
 
   return (
     <PageShell
-      aside={
-        <Tile className="stock-session-card">
-          <div className="stock-session-card__header">
-            <h2>{session?.user.displayName}</h2>
-            <span>{session?.activeRole === "admin" ? "Admin" : "Standard user"}</span>
-          </div>
-          <p className="stock-session-card__meta">{session?.user.username}</p>
-          <Select
-            id="company-switcher"
-            labelText="Active company"
-            onChange={(event) => setCompanySelection(event.currentTarget.value)}
-            value={companySelection}
-          >
-            {(session?.companies ?? []).map((company) => (
-              <SelectItem
-                key={company.companyId}
-                text={`${company.companyName} (${company.role})`}
-                value={company.companyId}
-              />
-            ))}
-          </Select>
-          <div className="stock-session-card__actions">
-            <Button
-              disabled={
-                !companySelection ||
-                companySelection === session?.activeCompanyId ||
-                switchCompanyMutation.isPending
-              }
-              kind="secondary"
-              onClick={() => void switchCompanyMutation.mutate(companySelection)}
-              size="sm"
-            >
-              {switchCompanyMutation.isPending ? "Switching..." : "Switch Company"}
-            </Button>
-            <Button
-              kind="ghost"
-              onClick={() => void logoutMutation.mutate()}
-              size="sm"
-            >
-              Sign Out
-            </Button>
-          </div>
-        </Tile>
-      }
-      eyebrow={session?.activeCompanyName ?? "Active company"}
-      subtitle={
-        isAdmin
-          ? "Manage stock rows, pricing, opening balances, and SKU lifecycle for the selected company."
-          : "Review stock rows and item history for the selected company."
-      }
+      mode="desktop"
+      showHeader={false}
       title="Stock Master"
     >
-      {notice ? (
-        <div className="stock-notice">
-          <InlineNotification
-            kind={notice.kind === "error" ? "error" : "success"}
-            lowContrast
-            onCloseButtonClick={() => setNotice(null)}
-            subtitle={notice.message}
-            title={notice.kind === "error" ? "Action failed" : "Saved"}
-          />
-        </div>
-      ) : null}
+      <div className="stock-workspace">
+        <ModuleNavigation active="stock" onNavigate={onNavigate} />
+        {notice ? (
+          <div className="stock-notice">
+            <InlineNotification
+              kind={notice.kind === "error" ? "error" : "success"}
+              lowContrast
+              onCloseButtonClick={() => setNotice(null)}
+              subtitle={notice.message}
+              title={notice.kind === "error" ? "Action failed" : "Saved"}
+            />
+          </div>
+        ) : null}
 
-      <div className="stock-toolbar">
-        <div className="stock-toolbar__filters">
-          <TextInput
-            id="stock-search"
-            labelText="Search"
-            onChange={(event) => setSearchInput(event.currentTarget.value)}
-            placeholder="Search stock code, barcode, or description"
-            value={searchInput}
-          />
-          <Select
-            id="stock-department-filter"
-            labelText="Department"
-            onChange={(event) => setDepartmentFilter(event.currentTarget.value)}
-            value={departmentFilter}
-          >
-            <SelectItem text="All departments" value="all" />
-            {(departmentsQuery.data ?? []).map((department) => (
-              <SelectItem key={department.id} text={department.name} value={department.id} />
-            ))}
-          </Select>
-          <Select
-            id="stock-status-filter"
-            labelText="Status"
-            onChange={(event) =>
-              setStatusFilter(event.currentTarget.value as "active" | "all" | "inactive")
-            }
-            value={statusFilter}
-          >
-            <SelectItem text="Active" value="active" />
-            <SelectItem text="Inactive" value="inactive" />
-            <SelectItem text="All" value="all" />
-          </Select>
-        </div>
-        <div className="stock-toolbar__actions">
-          {isAdmin ? (
-            <>
-              <Button
-                kind="tertiary"
-                onClick={() => {
-                  setEditorMode("department");
-                  setDepartmentForm(initialDepartmentForm);
-                }}
-                renderIcon={Add}
-              >
-                New Department
-              </Button>
-              <Button
-                disabled={!canCreateParentItem}
-                kind="tertiary"
-                onClick={() => {
-                  setEditorMode("parent-item");
-                  setParentItemForm({
-                    departmentId: departmentsQuery.data?.[0]?.id ?? "",
-                    itemName: ""
-                  });
-                }}
-                renderIcon={Add}
-              >
-                New Parent Item
-              </Button>
-              <Button
-                disabled={!canCreateSku}
-                onClick={() => {
-                  setEditorMode("sku-create");
-                  setSkuForm(createEmptySkuForm(parentItemsQuery.data?.[0]?.id ?? ""));
-                }}
-                renderIcon={Add}
-              >
-                New SKU
-              </Button>
-            </>
-          ) : null}
-        </div>
-      </div>
-
-      <div className="stock-layout">
         <Layer>
-          <Tile className="stock-panel stock-panel--table">
-            <Section level={3}>
-              <div className="stock-panel__header">
-                <h2>Stock rows</h2>
-                <span>{tableRows.length} items</span>
+          <Tile className="stock-nav-bar">
+            <div className="stock-toolbar">
+              <div className="stock-toolbar__filters">
+                <TextInput
+                  id="stock-search"
+                  labelText="Search"
+                  onChange={(event) => setSearchInput(event.currentTarget.value)}
+                  placeholder="Search stock code, barcode, or description"
+                  value={searchInput}
+                />
+                <Select
+                  id="stock-department-filter"
+                  labelText="Department"
+                  onChange={(event) => setDepartmentFilter(event.currentTarget.value)}
+                  value={departmentFilter}
+                >
+                  <SelectItem text="All departments" value="all" />
+                  {(departmentsQuery.data ?? []).map((department) => (
+                    <SelectItem key={department.id} text={department.name} value={department.id} />
+                  ))}
+                </Select>
+                <Select
+                  id="stock-status-filter"
+                  labelText="Status"
+                  onChange={(event) =>
+                    setStatusFilter(event.currentTarget.value as "active" | "all" | "inactive")
+                  }
+                  value={statusFilter}
+                >
+                  <SelectItem text="Active" value="active" />
+                  <SelectItem text="Inactive" value="inactive" />
+                  <SelectItem text="All" value="all" />
+                </Select>
+              </div>
+            </div>
+          </Tile>
+        </Layer>
+        <div
+          className={`stock-layout${isDetailVisible ? " stock-layout--detail-open" : ""}`}
+        >
+          <Layer>
+            <Tile className="stock-panel stock-panel--table">
+              <div className="stock-panel__header stock-panel__header--master">
+                <div className="stock-panel__title-group">
+                  <h2>Stock master</h2>
+                  <span>{tableRows.length} items</span>
+                </div>
+                {canManageDepartments || canManageParentItems || canManageSkus ? (
+                  <div className="stock-panel__header-actions">
+                    {canManageDepartments ? (
+                      <Button
+                        kind="tertiary"
+                        onClick={() => {
+                          setDepartmentForm(initialDepartmentForm);
+                          setEditorMode("department");
+                        }}
+                        renderIcon={Add}
+                        size="sm"
+                      >
+                        New Department
+                      </Button>
+                    ) : null}
+                    {canManageParentItems ? (
+                      <Button
+                        disabled={!canCreateParentItem}
+                        kind="tertiary"
+                        onClick={() => {
+                          setParentItemForm(
+                            createEmptyParentItemForm(departmentsQuery.data?.[0]?.id ?? "")
+                          );
+                          setEditorMode("parent-item");
+                        }}
+                        renderIcon={Add}
+                        size="sm"
+                      >
+                        New Parent Item
+                      </Button>
+                    ) : null}
+                    {canManageSkus ? (
+                      <Button
+                        disabled={!canCreateSku}
+                        onClick={() => {
+                          const defaultParentId = parentItemsQuery.data?.[0]?.id ?? "";
+                          setSkuForm(createEmptySkuForm(defaultParentId));
+                          setEditorMode("sku-create");
+
+                          if (defaultParentId) {
+                            void applySkuDefaultsFromParent(defaultParentId);
+                          }
+                        }}
+                        renderIcon={Add}
+                        size="sm"
+                      >
+                        New SKU
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null}
               </div>
 
               {loading ? (
@@ -433,7 +438,7 @@ export function StockWorkbenchScreen() {
               ) : tableRows.length === 0 ? (
                 <div className="stock-empty-state">
                   <p>No stock rows yet.</p>
-                  <p>Create a department, then a parent item, then your first SKU.</p>
+                  <p>Create a department, then a parent item with its first SKU to begin.</p>
                 </div>
               ) : (
                 <div className="stock-table-wrapper">
@@ -442,7 +447,6 @@ export function StockWorkbenchScreen() {
                       <tr>
                         <th>Department</th>
                         <th>Stock Code</th>
-                        <th>Barcode</th>
                         <th>Description</th>
                         <th>Qty</th>
                         <th>P1 Incl</th>
@@ -455,6 +459,7 @@ export function StockWorkbenchScreen() {
                         <th>P4 Excl</th>
                         <th>P5 Incl</th>
                         <th>P5 Excl</th>
+                        <th>Barcode</th>
                         <th>Supplier Ref</th>
                         <th>Status</th>
                       </tr>
@@ -464,12 +469,13 @@ export function StockWorkbenchScreen() {
                         <tr
                           className={row.skuId === selectedSkuId ? "stock-row--selected" : undefined}
                           key={row.skuId}
-                          onClick={() => setSelectedSkuId(row.skuId)}
+                          onClick={() =>
+                            setSelectedSkuId((current) => (current === row.skuId ? null : row.skuId))
+                          }
                         >
                           <td>{row.departmentName}</td>
                           <td>{row.stockCode}</td>
-                          <td>{row.barcode}</td>
-                          <td>{row.description}</td>
+                          <td>{formatStockMasterDescription(row)}</td>
                           <td>{formatMoney(row.currentOnHand)}</td>
                           <td>{formatMoney(getPriceTierValue(row.prices, "p1").incl)}</td>
                           <td>{formatMoney(getPriceTierValue(row.prices, "p1").excl)}</td>
@@ -481,6 +487,7 @@ export function StockWorkbenchScreen() {
                           <td>{formatMoney(getPriceTierValue(row.prices, "p4").excl)}</td>
                           <td>{formatMoney(getPriceTierValue(row.prices, "p5").incl)}</td>
                           <td>{formatMoney(getPriceTierValue(row.prices, "p5").excl)}</td>
+                          <td>{row.barcode}</td>
                           <td>{row.supplierReference ?? "-"}</td>
                           <td>{row.status}</td>
                         </tr>
@@ -489,499 +496,664 @@ export function StockWorkbenchScreen() {
                   </table>
                 </div>
               )}
-            </Section>
-          </Tile>
-        </Layer>
+            </Tile>
+          </Layer>
 
-        <Layer>
-          <Tile className="stock-panel stock-panel--side">
-            <Section level={3}>
-              <div className="stock-panel__header">
-                <h2>Item detail</h2>
-                {selectedSkuRow && isAdmin ? (
+          {isDetailVisible ? (
+            <Layer>
+              <Tile className="stock-panel stock-panel--detail">
+                <div className="stock-panel__header">
+                  <h2>Item detail</h2>
                   <div className="stock-detail-actions">
                     <Button
                       kind="ghost"
-                      onClick={() => {
-                        if (!selectedSkuQuery.data) {
-                          return;
-                        }
+                      onClick={() => setSelectedSkuId(null)}
+                      size="sm"
+                    >
+                      Close
+                    </Button>
+                    {selectedSkuRow &&
+                    (canManageSkus || canRecordOpeningBalances || canDeactivateSkus) ? (
+                      <>
+                        {canManageSkus ? (
+                          <Button
+                            kind="ghost"
+                            onClick={() => {
+                              if (!selectedSkuQuery.data) {
+                                return;
+                              }
 
-                        setSkuForm(createSkuFormFromDto(selectedSkuQuery.data));
-                        setEditorMode("sku-edit");
-                      }}
-                      renderIcon={Edit}
-                      size="sm"
-                    >
-                      Edit
-                    </Button>
-                    <Button
-                      disabled={!selectedSkuId}
-                      kind="ghost"
-                      onClick={() => {
-                        setOpeningBalanceForm({
-                          ...initialOpeningBalanceForm,
-                          unitCost: selectedSkuQuery.data ? String(selectedSkuQuery.data.lastCost) : ""
-                        });
-                        setEditorMode("opening-balance");
-                      }}
-                      renderIcon={Add}
-                      size="sm"
-                    >
-                      Opening Balance
-                    </Button>
-                    <Button
-                      disabled={!selectedSkuId || selectedSkuQuery.data?.status === "inactive"}
-                      kind="ghost"
-                      onClick={() => {
-                        if (selectedSkuId) {
-                          void deactivateSkuMutation.mutate(selectedSkuId);
-                        }
-                      }}
-                      renderIcon={TrashCan}
-                      size="sm"
-                    >
-                      Deactivate
-                    </Button>
-                  </div>
-                ) : null}
-              </div>
-
-              {selectedSkuQuery.isLoading || historySummaryQuery.isLoading ? (
-                <p className="stock-muted">Loading item detail...</p>
-              ) : selectedSkuQuery.data && historySummaryQuery.data ? (
-                <div className="stock-detail-grid">
-                  <DetailItem label="Parent item" value={selectedSkuRow?.itemName ?? "-"} />
-                  <DetailItem label="Department" value={selectedSkuRow?.departmentName ?? "-"} />
-                  <DetailItem label="Stock code" value={selectedSkuQuery.data.stockCode} />
-                  <DetailItem label="Barcode" value={selectedSkuQuery.data.barcode} />
-                  <DetailItem
-                    label="Supplier reference"
-                    value={selectedSkuQuery.data.supplierReference ?? "-"}
-                  />
-                  <DetailItem label="Pack label" value={selectedSkuQuery.data.packaging.packLabel} />
-                  <DetailItem label="Base UOM" value={selectedSkuQuery.data.packaging.baseUom} />
-                  <DetailItem
-                    label="Conversion factor"
-                    value={formatMoney(selectedSkuQuery.data.packaging.conversionFactor)}
-                  />
-                  <DetailItem
-                    label="Last cost"
-                    value={formatMoney(selectedSkuQuery.data.lastCost)}
-                  />
-                  <DetailItem
-                    label="Current on hand"
-                    value={formatMoney(historySummaryQuery.data.currentOnHand)}
-                  />
-                  <DetailItem
-                    label="First sold"
-                    value={formatDate(historySummaryQuery.data.firstSoldAt)}
-                  />
-                  <DetailItem
-                    label="Last sold"
-                    value={formatDate(historySummaryQuery.data.lastSoldAt)}
-                  />
-                  <DetailItem
-                    label="First purchase"
-                    value={formatDate(historySummaryQuery.data.firstPurchasedAt)}
-                  />
-                  <DetailItem
-                    label="Last purchase"
-                    value={formatDate(historySummaryQuery.data.lastPurchasedAt)}
-                  />
-                  <div className="stock-detail-variants">
-                    <p className="stock-detail-label">Variant attributes</p>
-                    {(selectedSkuQuery.data.variantAttributes.length > 0
-                      ? selectedSkuQuery.data.variantAttributes
-                      : [{ name: "None", value: "No variant values" }]).map((item) => (
-                      <div className="stock-variant-chip" key={`${item.name}-${item.value}`}>
-                        <span>{item.name}</span>
-                        <strong>{item.value}</strong>
-                      </div>
-                    ))}
+                              setSkuForm(createSkuFormFromDto(selectedSkuQuery.data));
+                              setEditorMode("sku-edit");
+                            }}
+                            renderIcon={Edit}
+                            size="sm"
+                          >
+                            Edit
+                          </Button>
+                        ) : null}
+                        {canRecordOpeningBalances ? (
+                          <Button
+                            disabled={!selectedSkuId}
+                            kind="ghost"
+                            onClick={() => {
+                              setOpeningBalanceForm({
+                                ...initialOpeningBalanceForm,
+                                unitCost: selectedSkuQuery.data
+                                  ? String(selectedSkuQuery.data.lastCost)
+                                  : ""
+                              });
+                              setEditorMode("opening-balance");
+                            }}
+                            renderIcon={Add}
+                            size="sm"
+                          >
+                            Opening Balance
+                          </Button>
+                        ) : null}
+                        {canDeactivateSkus ? (
+                          <Button
+                            disabled={!selectedSkuId || selectedSkuQuery.data?.status === "inactive"}
+                            kind="ghost"
+                            onClick={() => {
+                              if (selectedSkuId) {
+                                void deactivateSkuMutation.mutate(selectedSkuId);
+                              }
+                            }}
+                            renderIcon={TrashCan}
+                            size="sm"
+                          >
+                            Deactivate
+                          </Button>
+                        ) : null}
+                      </>
+                    ) : null}
                   </div>
                 </div>
-              ) : (
-                <p className="stock-muted">Select a stock row to view its detail.</p>
-              )}
-            </Section>
-          </Tile>
-        </Layer>
+
+                {selectedSkuQuery.isLoading || historySummaryQuery.isLoading ? (
+                  <p className="stock-muted">Loading item detail...</p>
+                ) : !selectedSkuRow || !selectedSkuQuery.data || !historySummaryQuery.data ? (
+                  <div className="stock-empty-state">
+                    <p>Select a stock row to view its detail.</p>
+                  </div>
+                ) : (
+                  <div className="stock-detail-content">
+                  <div className="stock-detail-grid">
+                    <DetailItem label="Department" value={selectedSkuRow.departmentName} />
+                    <DetailItem label="Parent Item" value={selectedSkuRow.itemName} />
+                    <DetailItem label="Description" value={selectedSkuQuery.data.description} />
+                    <DetailItem label="Stock Code" value={selectedSkuQuery.data.stockCode} />
+                    <DetailItem label="Barcode" value={selectedSkuQuery.data.barcode} />
+                    <DetailItem
+                      label="Supplier Ref"
+                      value={selectedSkuQuery.data.supplierReference ?? "-"}
+                    />
+                    <DetailItem
+                      label="Quantity"
+                      value={selectedSkuQuery.data.packaging.packLabel}
+                    />
+                    <DetailItem label="UoM" value={selectedSkuQuery.data.packaging.baseUom} />
+                    <DetailItem
+                      label="Unit Price"
+                      value={formatMoney(selectedSkuQuery.data.lastCost)}
+                    />
+                    <DetailItem
+                      label="Current On Hand"
+                      value={formatMoney(historySummaryQuery.data.currentOnHand)}
+                    />
+                    <DetailItem
+                      label="First Sold"
+                      value={formatDate(historySummaryQuery.data.firstSoldAt)}
+                    />
+                    <DetailItem
+                      label="Last Sold"
+                      value={formatDate(historySummaryQuery.data.lastSoldAt)}
+                    />
+                    <DetailItem
+                      label="Last Sale Price"
+                      value={formatLastSalePrice(selectedSkuQuery.data.lastSalePriceIncl, selectedSkuQuery.data.lastSalePriceExcl)}
+                    />
+                    <DetailItem
+                      label="First Purchase"
+                      value={formatDate(historySummaryQuery.data.firstPurchasedAt)}
+                    />
+                    <DetailItem
+                      label="Last Purchase"
+                      value={formatDate(historySummaryQuery.data.lastPurchasedAt)}
+                    />
+                    <DetailItem
+                      label="P1"
+                      value={formatPricePair(selectedSkuQuery.data.prices, "p1")}
+                    />
+                    <DetailItem
+                      label="P2"
+                      value={formatPricePair(selectedSkuQuery.data.prices, "p2")}
+                    />
+                    <DetailItem
+                      label="P3"
+                      value={formatPricePair(selectedSkuQuery.data.prices, "p3")}
+                    />
+                    <DetailItem
+                      label="P4"
+                      value={formatPricePair(selectedSkuQuery.data.prices, "p4")}
+                    />
+                    <DetailItem
+                      label="P5"
+                      value={formatPricePair(selectedSkuQuery.data.prices, "p5")}
+                    />
+                    <DetailItem label="Status" value={selectedSkuQuery.data.status} />
+                  </div>
+
+                  <div className="stock-detail-variants">
+                    <p className="stock-detail-label">Variant attributes</p>
+                    {selectedSkuQuery.data.variantAttributes.length > 0 ? (
+                      <div>
+                        {selectedSkuQuery.data.variantAttributes.map((variant) => (
+                          <span
+                            className="stock-variant-chip"
+                            key={`${variant.name}-${variant.value}`}
+                          >
+                            {variant.name}: {variant.value}
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="stock-muted">No variant attributes recorded.</p>
+                    )}
+                  </div>
+                  </div>
+                )}
+              </Tile>
+            </Layer>
+          ) : null}
+        </div>
       </div>
 
       {editorMode !== "none" ? (
-        <Layer>
-          <Tile className="stock-panel stock-panel--editor">
-            <Section level={3}>
-              <div className="stock-panel__header">
-                <h2>{getEditorTitle(editorMode)}</h2>
-                <Button kind="ghost" onClick={() => setEditorMode("none")} size="sm">
-                  Close
+        <ModalFrame
+          busy={isBusy}
+          onClose={() => setEditorMode("none")}
+          title={getEditorTitle(editorMode)}
+        >
+          {editorMode === "department" ? (
+            <form
+              className="stock-form-grid"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void createDepartmentMutation.mutate({
+                  code: departmentForm.code.trim(),
+                  name: departmentForm.name.trim()
+                });
+              }}
+            >
+              <TextInput
+                id="department-code"
+                labelText="Department code"
+                onChange={(event) =>
+                  setDepartmentForm((current) => ({
+                    ...current,
+                    code: event.currentTarget.value
+                  }))
+                }
+                value={departmentForm.code}
+              />
+              <TextInput
+                id="department-name"
+                labelText="Department name"
+                onChange={(event) =>
+                  setDepartmentForm((current) => ({
+                    ...current,
+                    name: event.currentTarget.value
+                  }))
+                }
+                value={departmentForm.name}
+              />
+              <div className="stock-form-actions">
+                <Button disabled={createDepartmentMutation.isPending} renderIcon={Save} type="submit">
+                  {createDepartmentMutation.isPending ? "Saving..." : "Save Department"}
                 </Button>
               </div>
+            </form>
+          ) : null}
 
-              {editorMode === "department" ? (
-                <form
-                  className="stock-form-grid"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    void createDepartmentMutation.mutate({
-                      code: departmentForm.code.trim(),
-                      name: departmentForm.name.trim()
-                    });
-                  }}
+          {editorMode === "parent-item" ? (
+            <form
+              className="stock-form-grid"
+              onSubmit={(event) => {
+                event.preventDefault();
+
+                let skuPayload: Omit<CreateStockSkuInputDto, "parentItemId">;
+
+                try {
+                  skuPayload = buildParentItemSkuPayload(parentItemForm);
+                } catch (error) {
+                  setNotice({
+                    kind: "error",
+                    message:
+                      error instanceof Error ? error.message : "Enter a valid first SKU."
+                  });
+                  return;
+                }
+
+                void createParentItemMutation.mutate({
+                  parentItem: {
+                    departmentId: parentItemForm.departmentId,
+                    itemName: parentItemForm.itemName.trim()
+                  },
+                  sku: skuPayload
+                });
+              }}
+            >
+              <div className="stock-form-section-title">
+                <h3>Parent item</h3>
+                <p>Create the item and its first SKU in one step.</p>
+              </div>
+              <Select
+                id="parent-item-department"
+                labelText="Department"
+                onChange={(event) =>
+                  setParentItemForm((current) => ({
+                    ...current,
+                    departmentId: event.currentTarget.value
+                  }))
+                }
+                value={parentItemForm.departmentId}
+              >
+                <SelectItem text="Select department" value="" />
+                {(departmentsQuery.data ?? []).map((department) => (
+                  <SelectItem key={department.id} text={department.name} value={department.id} />
+                ))}
+              </Select>
+              <TextInput
+                id="parent-item-name"
+                labelText="Item name"
+                onChange={(event) =>
+                  setParentItemForm((current) => ({
+                    ...current,
+                    itemName: event.currentTarget.value
+                  }))
+                }
+                value={parentItemForm.itemName}
+              />
+
+              <div className="stock-form-section-title stock-form-section-title--full">
+                <h3>First SKU</h3>
+                <p>Future SKUs under this item will start from these values.</p>
+              </div>
+              <SkuFields form={parentItemForm} setForm={setParentItemForm} />
+
+              <div className="stock-form-actions">
+                <Button disabled={createParentItemMutation.isPending} renderIcon={Save} type="submit">
+                  {createParentItemMutation.isPending
+                    ? "Saving..."
+                    : "Save Parent Item and First SKU"}
+                </Button>
+              </div>
+            </form>
+          ) : null}
+
+          {editorMode === "sku-create" || editorMode === "sku-edit" ? (
+            <form
+              className="stock-form-grid"
+              onSubmit={(event) => {
+                event.preventDefault();
+
+                let payload: CreateStockSkuInputDto & UpdateStockSkuInputDto;
+
+                try {
+                  payload = buildSkuPayload(skuForm);
+                } catch (error) {
+                  setNotice({
+                    kind: "error",
+                    message:
+                      error instanceof Error ? error.message : "Enter a valid SKU."
+                  });
+                  return;
+                }
+
+                if (editorMode === "sku-create") {
+                  void createSkuMutation.mutate(payload);
+                  return;
+                }
+
+                if (!selectedSkuId) {
+                  setNotice({ kind: "error", message: "Select a SKU before editing." });
+                  return;
+                }
+
+                void updateSkuMutation.mutate({
+                  input: payload,
+                  skuId: selectedSkuId
+                });
+              }}
+            >
+              <SkuFields
+                form={skuForm}
+                onParentItemSelect={(parentItemId) => void applySkuDefaultsFromParent(parentItemId)}
+                parentItems={parentItemsQuery.data ?? []}
+                setForm={setSkuForm}
+                showParentItemSelect
+                showStatus={editorMode === "sku-edit"}
+              />
+
+              <div className="stock-form-actions">
+                <Button
+                  disabled={createSkuMutation.isPending || updateSkuMutation.isPending}
+                  renderIcon={Save}
+                  type="submit"
                 >
-                  <TextInput
-                    id="department-code"
-                    labelText="Department code"
-                    onChange={(event) =>
-                      setDepartmentForm((current) => ({
-                        ...current,
-                        code: event.currentTarget.value
-                      }))
-                    }
-                    value={departmentForm.code}
-                  />
-                  <TextInput
-                    id="department-name"
-                    labelText="Department name"
-                    onChange={(event) =>
-                      setDepartmentForm((current) => ({
-                        ...current,
-                        name: event.currentTarget.value
-                      }))
-                    }
-                    value={departmentForm.name}
-                  />
-                  <div className="stock-form-actions">
-                    <Button renderIcon={Save} type="submit">
-                      Save Department
-                    </Button>
-                  </div>
-                </form>
-              ) : null}
+                  {editorMode === "sku-create"
+                    ? createSkuMutation.isPending
+                      ? "Saving..."
+                      : "Save SKU"
+                    : updateSkuMutation.isPending
+                      ? "Saving..."
+                      : "Update SKU"}
+                </Button>
+              </div>
+            </form>
+          ) : null}
 
-              {editorMode === "parent-item" ? (
-                <form
-                  className="stock-form-grid"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    void createParentItemMutation.mutate({
-                      departmentId: parentItemForm.departmentId,
-                      itemName: parentItemForm.itemName.trim()
-                    });
-                  }}
-                >
-                  <Select
-                    id="parent-item-department"
-                    labelText="Department"
-                    onChange={(event) =>
-                      setParentItemForm((current) => ({
-                        ...current,
-                        departmentId: event.currentTarget.value
-                      }))
-                    }
-                    value={parentItemForm.departmentId}
-                  >
-                    <SelectItem text="Select department" value="" />
-                    {(departmentsQuery.data ?? []).map((department) => (
-                      <SelectItem key={department.id} text={department.name} value={department.id} />
-                    ))}
-                  </Select>
-                  <TextInput
-                    id="parent-item-name"
-                    labelText="Item name"
-                    onChange={(event) =>
-                      setParentItemForm((current) => ({
-                        ...current,
-                        itemName: event.currentTarget.value
-                      }))
-                    }
-                    value={parentItemForm.itemName}
-                  />
-                  <div className="stock-form-actions">
-                    <Button renderIcon={Save} type="submit">
-                      Save Parent Item
-                    </Button>
-                  </div>
-                </form>
-              ) : null}
+          {editorMode === "opening-balance" ? (
+            <form
+              className="stock-form-grid"
+              onSubmit={(event) => {
+                event.preventDefault();
 
-              {editorMode === "sku-create" || editorMode === "sku-edit" ? (
-                <form
-                  className="stock-form-grid"
-                  onSubmit={(event) => {
-                    event.preventDefault();
+                if (!selectedSkuId) {
+                  setNotice({ kind: "error", message: "Select a SKU before recording stock." });
+                  return;
+                }
 
-                    const payload = buildSkuPayload(skuForm);
-
-                    if (editorMode === "sku-create") {
-                      void createSkuMutation.mutate(payload);
-                      return;
-                    }
-
-                    if (!selectedSkuId) {
-                      setNotice({ kind: "error", message: "Select a SKU before editing." });
-                      return;
-                    }
-
-                    void updateSkuMutation.mutate({
-                      input: payload,
-                      skuId: selectedSkuId
-                    });
-                  }}
-                >
-                  <Select
-                    id="sku-parent-item"
-                    labelText="Parent item"
-                    onChange={(event) =>
-                      setSkuForm((current) => ({
-                        ...current,
-                        parentItemId: event.currentTarget.value
-                      }))
-                    }
-                    value={skuForm.parentItemId}
-                  >
-                    <SelectItem text="Select parent item" value="" />
-                    {(parentItemsQuery.data ?? []).map((parentItem) => (
-                      <SelectItem key={parentItem.id} text={parentItem.itemName} value={parentItem.id} />
-                    ))}
-                  </Select>
-                  <TextInput
-                    id="sku-description"
-                    labelText="Description"
-                    onChange={(event) => updateSkuField("description", event.currentTarget.value, setSkuForm)}
-                    value={skuForm.description}
-                  />
-                  <TextInput
-                    id="sku-stock-code"
-                    labelText="Stock code"
-                    onChange={(event) => updateSkuField("stockCode", event.currentTarget.value, setSkuForm)}
-                    value={skuForm.stockCode}
-                  />
-                  <TextInput
-                    id="sku-barcode"
-                    labelText="Barcode"
-                    onChange={(event) => updateSkuField("barcode", event.currentTarget.value, setSkuForm)}
-                    value={skuForm.barcode}
-                  />
-                  <TextInput
-                    id="sku-supplier-reference"
-                    labelText="Supplier reference"
-                    onChange={(event) =>
-                      updateSkuField("supplierReference", event.currentTarget.value, setSkuForm)
-                    }
-                    value={skuForm.supplierReference}
-                  />
-                  <TextInput
-                    id="sku-pack-label"
-                    labelText="Pack label"
-                    onChange={(event) => updateSkuField("packLabel", event.currentTarget.value, setSkuForm)}
-                    value={skuForm.packLabel}
-                  />
-                  <TextInput
-                    id="sku-base-uom"
-                    labelText="Base UOM"
-                    onChange={(event) => updateSkuField("baseUom", event.currentTarget.value, setSkuForm)}
-                    value={skuForm.baseUom}
-                  />
-                  <TextInput
-                    id="sku-conversion-factor"
-                    labelText="Conversion factor"
-                    onChange={(event) =>
-                      updateSkuField("conversionFactor", event.currentTarget.value, setSkuForm)
-                    }
-                    type="number"
-                    value={skuForm.conversionFactor}
-                  />
-                  <TextInput
-                    id="sku-last-cost"
-                    labelText="Last cost"
-                    onChange={(event) => updateSkuField("lastCost", event.currentTarget.value, setSkuForm)}
-                    type="number"
-                    value={skuForm.lastCost}
-                  />
-                  <Select
-                    id="sku-status"
-                    labelText="Status"
-                    onChange={(event) =>
-                      setSkuForm((current) => ({
-                        ...current,
-                        status: event.currentTarget.value as "active" | "inactive"
-                      }))
-                    }
-                    value={skuForm.status}
-                  >
-                    <SelectItem text="Active" value="active" />
-                    <SelectItem text="Inactive" value="inactive" />
-                  </Select>
-
-                  {(["p1", "p2", "p3", "p4", "p5"] as const).map((tier) => (
-                    <div className="stock-form-price-row" key={tier}>
-                      <TextInput
-                        id={`sku-${tier}-incl`}
-                        labelText={`${tier.toUpperCase()} Incl`}
-                        onChange={(event) => updateSkuField(tier, event.currentTarget.value, setSkuForm)}
-                        type="number"
-                        value={skuForm[tier]}
-                      />
-                      <TextInput
-                        id={`sku-${tier}-excl`}
-                        labelText={`${tier.toUpperCase()} Excl`}
-                        readOnly
-                        value={formatMoney(calculateExclusivePreview(skuForm[tier]))}
-                      />
-                    </div>
-                  ))}
-
-                  <div className="stock-variant-editor">
-                    <div className="stock-panel__header">
-                      <h3>Variant attributes</h3>
-                      <Button
-                        kind="ghost"
-                        onClick={() =>
-                          setSkuForm((current) => ({
-                            ...current,
-                            variantAttributes: [...current.variantAttributes, { name: "", value: "" }]
-                          }))
-                        }
-                        renderIcon={Add}
-                        size="sm"
-                        type="button"
-                      >
-                        Add attribute
-                      </Button>
-                    </div>
-
-                    {skuForm.variantAttributes.map((attribute, index) => (
-                      <div className="stock-variant-row" key={`${index}-${attribute.name}`}>
-                        <TextInput
-                          id={`variant-name-${index}`}
-                          labelText="Name"
-                          onChange={(event) =>
-                            updateVariantField(index, "name", event.currentTarget.value, setSkuForm)
-                          }
-                          value={attribute.name}
-                        />
-                        <TextInput
-                          id={`variant-value-${index}`}
-                          labelText="Value"
-                          onChange={(event) =>
-                            updateVariantField(index, "value", event.currentTarget.value, setSkuForm)
-                          }
-                          value={attribute.value}
-                        />
-                        <Button
-                          kind="ghost"
-                          onClick={() =>
-                            setSkuForm((current) => ({
-                              ...current,
-                              variantAttributes: current.variantAttributes.filter(
-                                (_item, currentIndex) => currentIndex !== index
-                              )
-                            }))
-                          }
-                          renderIcon={Subtract}
-                          size="sm"
-                          type="button"
-                        >
-                          Remove
-                        </Button>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="stock-form-actions">
-                    <Button renderIcon={Save} type="submit">
-                      {editorMode === "sku-create" ? "Save SKU" : "Update SKU"}
-                    </Button>
-                  </div>
-                </form>
-              ) : null}
-
-              {editorMode === "opening-balance" ? (
-                <form
-                  className="stock-form-grid"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-
-                    if (!selectedSkuId) {
-                      setNotice({ kind: "error", message: "Select a SKU before recording stock." });
-                      return;
-                    }
-
-                    void openingBalanceMutation.mutate({
-                      input: {
-                        note: openingBalanceForm.note.trim() || null,
-                        occurredAt: new Date(openingBalanceForm.occurredAt).toISOString(),
-                        quantity: Number(openingBalanceForm.quantity),
-                        unitCost: Number(openingBalanceForm.unitCost)
-                      },
-                      skuId: selectedSkuId
-                    });
-                  }}
-                >
-                  <TextInput
-                    id="opening-balance-occurred-at"
-                    labelText="Occurred at"
-                    onChange={(event) =>
-                      setOpeningBalanceForm((current) => ({
-                        ...current,
-                        occurredAt: event.currentTarget.value
-                      }))
-                    }
-                    type="datetime-local"
-                    value={openingBalanceForm.occurredAt}
-                  />
-                  <TextInput
-                    id="opening-balance-quantity"
-                    labelText="Quantity"
-                    onChange={(event) =>
-                      setOpeningBalanceForm((current) => ({
-                        ...current,
-                        quantity: event.currentTarget.value
-                      }))
-                    }
-                    type="number"
-                    value={openingBalanceForm.quantity}
-                  />
-                  <TextInput
-                    id="opening-balance-unit-cost"
-                    labelText="Unit cost"
-                    onChange={(event) =>
-                      setOpeningBalanceForm((current) => ({
-                        ...current,
-                        unitCost: event.currentTarget.value
-                      }))
-                    }
-                    type="number"
-                    value={openingBalanceForm.unitCost}
-                  />
-                  <TextArea
-                    id="opening-balance-note"
-                    labelText="Note"
-                    onChange={(event) =>
-                      setOpeningBalanceForm((current) => ({
-                        ...current,
-                        note: event.currentTarget.value
-                      }))
-                    }
-                    rows={4}
-                    value={openingBalanceForm.note}
-                  />
-                  <div className="stock-form-actions">
-                    <Button renderIcon={Save} type="submit">
-                      Record Opening Balance
-                    </Button>
-                  </div>
-                </form>
-              ) : null}
-            </Section>
-          </Tile>
-        </Layer>
+                void openingBalanceMutation.mutate({
+                  input: {
+                    note: openingBalanceForm.note.trim() || null,
+                    occurredAt: new Date(openingBalanceForm.occurredAt).toISOString(),
+                    quantity: Number(openingBalanceForm.quantity),
+                    unitCost: Number(openingBalanceForm.unitCost)
+                  },
+                  skuId: selectedSkuId
+                });
+              }}
+            >
+              <TextInput
+                id="opening-balance-occurred-at"
+                labelText="Occurred at"
+                onChange={(event) =>
+                  setOpeningBalanceForm((current) => ({
+                    ...current,
+                    occurredAt: event.currentTarget.value
+                  }))
+                }
+                type="datetime-local"
+                value={openingBalanceForm.occurredAt}
+              />
+              <TextInput
+                id="opening-balance-quantity"
+                labelText="Quantity"
+                onChange={(event) =>
+                  setOpeningBalanceForm((current) => ({
+                    ...current,
+                    quantity: event.currentTarget.value
+                  }))
+                }
+                type="number"
+                value={openingBalanceForm.quantity}
+              />
+              <TextInput
+                id="opening-balance-unit-cost"
+                labelText="Unit cost"
+                onChange={(event) =>
+                  setOpeningBalanceForm((current) => ({
+                    ...current,
+                    unitCost: event.currentTarget.value
+                  }))
+                }
+                type="number"
+                value={openingBalanceForm.unitCost}
+              />
+              <TextArea
+                id="opening-balance-note"
+                labelText="Note"
+                onChange={(event) =>
+                  setOpeningBalanceForm((current) => ({
+                    ...current,
+                    note: event.currentTarget.value
+                  }))
+                }
+                rows={4}
+                value={openingBalanceForm.note}
+              />
+              <div className="stock-form-actions">
+                <Button disabled={openingBalanceMutation.isPending} renderIcon={Save} type="submit">
+                  {openingBalanceMutation.isPending ? "Saving..." : "Record Opening Balance"}
+                </Button>
+              </div>
+            </form>
+          ) : null}
+        </ModalFrame>
       ) : null}
     </PageShell>
   );
+}
+
+function SkuFields<T extends SkuFormFields & Partial<Pick<SkuFormState, "parentItemId" | "status">>>({
+  form,
+  onParentItemSelect,
+  parentItems,
+  setForm,
+  showParentItemSelect = false,
+  showStatus = false
+}: {
+  form: T;
+  onParentItemSelect?: (parentItemId: string) => void;
+  parentItems?: ParentItemDto[];
+  setForm: Dispatch<SetStateAction<T>>;
+  showParentItemSelect?: boolean;
+  showStatus?: boolean;
+}) {
+  return (
+    <>
+      {showParentItemSelect ? (
+        <Select
+          id="sku-parent-item"
+          labelText="Parent item"
+          onChange={(event) => {
+            const parentItemId = event.currentTarget.value;
+
+            setForm((current) => ({
+              ...current,
+              parentItemId
+            }));
+            onParentItemSelect?.(parentItemId);
+          }}
+          value={form.parentItemId ?? ""}
+        >
+          <SelectItem text="Select parent item" value="" />
+          {(parentItems ?? []).map((parentItem) => (
+            <SelectItem key={parentItem.id} text={parentItem.itemName} value={parentItem.id} />
+          ))}
+        </Select>
+      ) : null}
+
+      <TextInput
+        id="sku-description"
+        labelText="Description"
+        onChange={(event) => updateField(setForm, "description", event.currentTarget.value)}
+        value={form.description}
+      />
+      <TextInput
+        id="sku-stock-code"
+        labelText="Stock code"
+        onChange={(event) => updateField(setForm, "stockCode", event.currentTarget.value)}
+        value={form.stockCode}
+      />
+      <TextInput
+        id="sku-barcode"
+        labelText="Barcode"
+        onChange={(event) => updateField(setForm, "barcode", event.currentTarget.value)}
+        value={form.barcode}
+      />
+      <TextInput
+        id="sku-supplier-reference"
+        labelText="Supplier reference"
+        onChange={(event) => updateField(setForm, "supplierReference", event.currentTarget.value)}
+        value={form.supplierReference}
+      />
+      <TextInput
+        id="sku-quantity-label"
+        labelText="Quantity"
+        onChange={(event) => updateField(setForm, "quantityLabel", event.currentTarget.value)}
+        placeholder="12x100 or 15"
+        value={form.quantityLabel}
+      />
+      <Select
+        id="sku-uom"
+        labelText="UoM"
+        onChange={(event) => updateField(setForm, "uom", event.currentTarget.value)}
+        value={form.uom}
+      >
+        {UOM_OPTIONS.map((option) => (
+          <SelectItem key={option.value} text={option.label} value={option.value} />
+        ))}
+      </Select>
+      <TextInput
+        id="sku-unit-price"
+        labelText="Unit price"
+        onChange={(event) => updateField(setForm, "unitPrice", event.currentTarget.value)}
+        type="number"
+        value={form.unitPrice}
+      />
+
+      {showStatus ? (
+        <Select
+          id="sku-status"
+          labelText="Status"
+          onChange={(event) =>
+            setForm((current) => ({
+              ...current,
+              status: event.currentTarget.value as "active" | "inactive"
+            }))
+          }
+          value={form.status ?? "active"}
+        >
+          <SelectItem text="Active" value="active" />
+          <SelectItem text="Inactive" value="inactive" />
+        </Select>
+      ) : null}
+
+      {(["p1", "p2", "p3", "p4", "p5"] as const).map((tier) => (
+        <div className="stock-form-price-row" key={tier}>
+          <TextInput
+            id={`sku-${tier}-incl`}
+            labelText={`${tier.toUpperCase()} Incl`}
+            onChange={(event) => updateField(setForm, tier, event.currentTarget.value)}
+            type="number"
+            value={form[tier]}
+          />
+          <TextInput
+            id={`sku-${tier}-excl`}
+            labelText={`${tier.toUpperCase()} Excl`}
+            readOnly
+            value={formatMoney(calculateExclusivePreview(form[tier]))}
+          />
+        </div>
+      ))}
+
+      <div className="stock-variant-editor">
+        <div className="stock-panel__header">
+          <h3>Variant attributes</h3>
+          <Button
+            kind="ghost"
+            onClick={() =>
+              setForm((current) => ({
+                ...current,
+                variantAttributes: [...current.variantAttributes, { name: "", value: "" }]
+              }))
+            }
+            renderIcon={Add}
+            size="sm"
+            type="button"
+          >
+            Add attribute
+          </Button>
+        </div>
+
+        {form.variantAttributes.map((attribute, index) => (
+          <div className="stock-variant-row" key={index}>
+            <TextInput
+              id={`variant-name-${index}`}
+              labelText="Name"
+              onChange={(event) =>
+                updateVariantField(index, "name", event.currentTarget.value, setForm)
+              }
+              value={attribute.name}
+            />
+            <TextInput
+              id={`variant-value-${index}`}
+              labelText="Value"
+              onChange={(event) =>
+                updateVariantField(index, "value", event.currentTarget.value, setForm)
+              }
+              value={attribute.value}
+            />
+            <Button
+              kind="ghost"
+              onClick={() =>
+                setForm((current) => ({
+                  ...current,
+                  variantAttributes: current.variantAttributes.filter(
+                    (_item, currentIndex) => currentIndex !== index
+                  )
+                }))
+              }
+              size="sm"
+              type="button"
+            >
+              Remove
+            </Button>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+function ModalFrame({
+  busy,
+  children,
+  onClose,
+  title
+}: {
+  busy: boolean;
+  children: ReactNode;
+  onClose: () => void;
+  title: string;
+}) {
+  return (
+    <div className="stock-modal-backdrop" role="presentation">
+      <Layer>
+        <Tile className="stock-modal" role="dialog" aria-modal="true" aria-label={title}>
+          <div className="stock-panel__header">
+            <h2>{title}</h2>
+            <Button disabled={busy} kind="ghost" onClick={onClose} size="sm" type="button">
+              Close
+            </Button>
+          </div>
+          {children}
+        </Tile>
+      </Layer>
+    </div>
+  );
+}
+
+function formatLastSalePrice(incl: number | null | undefined, excl: number | null | undefined): string {
+  if (incl === null || incl === undefined || excl === null || excl === undefined) {
+    return "-";
+  }
+
+  return `${formatMoney(incl)} incl / ${formatMoney(excl)} excl`;
 }
 
 function DetailItem({ label, value }: { label: string; value: string }) {
@@ -993,58 +1165,106 @@ function DetailItem({ label, value }: { label: string; value: string }) {
   );
 }
 
-function createEmptySkuForm(parentItemId = ""): SkuFormState {
+function formatStockMasterDescription(row: StockMasterRowDto): string {
+  const itemName = row.itemName.trim();
+  const description = row.description.trim();
+
+  if (!itemName) {
+    return description;
+  }
+
+  if (!description) {
+    return itemName;
+  }
+
+  if (description.toLowerCase().startsWith(itemName.toLowerCase())) {
+    return description;
+  }
+
+  return `${itemName} ${description}`;
+}
+
+function createEmptyVariantAttributes(): VariantRowState[] {
+  return [{ name: "", value: "" }];
+}
+
+function createEmptySkuFields(): SkuFormFields {
   return {
     barcode: "",
-    baseUom: "",
-    conversionFactor: "",
     description: "",
-    lastCost: "",
     p1: "",
     p2: "",
     p3: "",
     p4: "",
     p5: "",
-    packLabel: "",
-    parentItemId,
-    status: "active",
+    quantityLabel: "",
     stockCode: "",
     supplierReference: "",
-    variantAttributes: [{ name: "", value: "" }]
+    unitPrice: "",
+    uom: UOM_OPTIONS[0].value,
+    variantAttributes: createEmptyVariantAttributes()
+  };
+}
+
+function createEmptyParentItemForm(departmentId = ""): ParentItemWorkflowState {
+  return {
+    ...createEmptySkuFields(),
+    departmentId,
+    itemName: ""
+  };
+}
+
+function createEmptySkuForm(parentItemId = ""): SkuFormState {
+  return {
+    ...createEmptySkuFields(),
+    parentItemId,
+    status: "active"
   };
 }
 
 function createSkuFormFromDto(sku: StockSkuDto): SkuFormState {
   return {
     barcode: sku.barcode,
-    baseUom: sku.packaging.baseUom,
-    conversionFactor: String(sku.packaging.conversionFactor),
     description: sku.description,
-    lastCost: String(sku.lastCost),
     p1: String(getPriceTierValue(sku.prices, "p1").incl),
     p2: String(getPriceTierValue(sku.prices, "p2").incl),
     p3: String(getPriceTierValue(sku.prices, "p3").incl),
     p4: String(getPriceTierValue(sku.prices, "p4").incl),
     p5: String(getPriceTierValue(sku.prices, "p5").incl),
-    packLabel: sku.packaging.packLabel,
     parentItemId: sku.parentItemId,
+    quantityLabel: sku.packaging.packLabel,
     status: sku.status,
     stockCode: sku.stockCode,
     supplierReference: sku.supplierReference ?? "",
+    unitPrice: String(sku.lastCost),
+    uom: sku.packaging.baseUom,
     variantAttributes:
-      sku.variantAttributes.length > 0 ? sku.variantAttributes : [{ name: "", value: "" }]
+      sku.variantAttributes.length > 0 ? sku.variantAttributes : createEmptyVariantAttributes()
   };
+}
+
+function buildParentItemSkuPayload(
+  form: ParentItemWorkflowState
+): Omit<CreateStockSkuInputDto, "parentItemId"> {
+  const skuPayload = buildSkuPayload({
+    ...form,
+    parentItemId: "pending-parent-id",
+    status: "active"
+  });
+
+  const { parentItemId: _removed, ...rest } = skuPayload;
+  return rest;
 }
 
 function buildSkuPayload(form: SkuFormState): CreateStockSkuInputDto & UpdateStockSkuInputDto {
   return {
     barcode: form.barcode.trim(),
     description: form.description.trim(),
-    lastCost: Number(form.lastCost),
+    lastCost: Number(form.unitPrice),
     packaging: {
-      baseUom: form.baseUom.trim(),
-      conversionFactor: Number(form.conversionFactor),
-      packLabel: form.packLabel.trim()
+      baseUom: form.uom.trim(),
+      conversionFactor: parseQuantityMultiplier(form.quantityLabel),
+      packLabel: form.quantityLabel.trim()
     },
     parentItemId: form.parentItemId,
     pricesIncl: {
@@ -1066,10 +1286,55 @@ function buildSkuPayload(form: SkuFormState): CreateStockSkuInputDto & UpdateSto
   };
 }
 
-function updateSkuField<K extends keyof SkuFormState>(
+function getTemplateFields(template: StockSkuDto | null): Partial<SkuFormState> {
+  if (!template) {
+    return {
+      p1: "",
+      p2: "",
+      p3: "",
+      p4: "",
+      p5: "",
+      quantityLabel: "",
+      supplierReference: "",
+      unitPrice: "",
+      uom: UOM_OPTIONS[0].value
+    };
+  }
+
+  return {
+    p1: String(getPriceTierValue(template.prices, "p1").incl),
+    p2: String(getPriceTierValue(template.prices, "p2").incl),
+    p3: String(getPriceTierValue(template.prices, "p3").incl),
+    p4: String(getPriceTierValue(template.prices, "p4").incl),
+    p5: String(getPriceTierValue(template.prices, "p5").incl),
+    quantityLabel: template.packaging.packLabel,
+    supplierReference: template.supplierReference ?? "",
+    unitPrice: String(template.lastCost),
+    uom: template.packaging.baseUom
+  };
+}
+
+async function resolveParentTemplate(
+  parentItemId: string,
+  queryClient: QueryClient,
+  rows: StockMasterRowDto[]
+): Promise<StockSkuDto | null> {
+  const templateRow = rows.find((row) => row.parentItemId === parentItemId);
+
+  if (!templateRow) {
+    return null;
+  }
+
+  return queryClient.fetchQuery({
+    queryFn: () => getStockSku(templateRow.skuId),
+    queryKey: ["stock-sku-template", templateRow.skuId]
+  });
+}
+
+function updateField<T, K extends keyof T>(
+  setState: Dispatch<SetStateAction<T>>,
   key: K,
-  value: SkuFormState[K],
-  setState: Dispatch<SetStateAction<SkuFormState>>
+  value: T[K]
 ) {
   setState((current) => ({
     ...current,
@@ -1077,11 +1342,11 @@ function updateSkuField<K extends keyof SkuFormState>(
   }));
 }
 
-function updateVariantField(
+function updateVariantField<T extends { variantAttributes: VariantRowState[] }>(
   index: number,
   key: keyof VariantRowState,
   value: string,
-  setState: Dispatch<SetStateAction<SkuFormState>>
+  setState: Dispatch<SetStateAction<T>>
 ) {
   setState((current) => ({
     ...current,
@@ -1089,6 +1354,32 @@ function updateVariantField(
       currentIndex === index ? { ...attribute, [key]: value } : attribute
     )
   }));
+}
+
+function parseQuantityMultiplier(value: string): number {
+  const normalized = value.trim().toLowerCase().replace(/\s+/g, "");
+
+  if (!normalized) {
+    throw new Error("Quantity is required.");
+  }
+
+  const parts = normalized.split("x").filter((part) => part.length > 0);
+
+  if (parts.length === 0) {
+    throw new Error("Quantity is required.");
+  }
+
+  const multiplier = parts.reduce((total, part) => {
+    const numeric = Number(part);
+
+    if (!Number.isFinite(numeric) || numeric <= 0) {
+      throw new Error("Quantity must use values like 12x100 or 15.");
+    }
+
+    return total * numeric;
+  }, 1);
+
+  return multiplier;
 }
 
 function calculateExclusivePreview(value: string): number {
@@ -1111,6 +1402,11 @@ function formatDate(value: string | null): string {
   }
 
   return new Date(value).toLocaleString();
+}
+
+function formatPricePair(prices: StockSkuDto["prices"], tier: "p1" | "p2" | "p3" | "p4" | "p5") {
+  const price = getPriceTierValue(prices, tier);
+  return `${formatMoney(price.incl)} incl / ${formatMoney(price.excl)} excl`;
 }
 
 function getPriceTierValue(

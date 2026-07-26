@@ -1,17 +1,21 @@
 import {
   authSessionResponseSchema,
+  bootstrapSetupInputSchema,
+  bootstrapSetupResponseSchema,
   loginInputSchema,
   loginResponseSchema,
   logoutResponseSchema,
   refreshSessionInputSchema,
+  setupStatusSchema,
   selectCompanyInputSchema,
   selectCompanyResponseSchema,
   type AuthSessionDto,
+  type BootstrapSetupInputDto,
   type LoginInputDto
 } from "@yabil/contracts";
 
 import { getStoredAuthSession, setStoredAuthSession } from "./auth-session";
-import { requestAuthenticatedJson, requestPublicJson } from "./api-client";
+import { refreshAccessToken, requestAuthenticatedJson, requestPublicJson } from "./api-client";
 
 export async function login(input: LoginInputDto): Promise<AuthSessionDto> {
   const response = await requestPublicJson(
@@ -27,28 +31,34 @@ export async function login(input: LoginInputDto): Promise<AuthSessionDto> {
   return response.session;
 }
 
-export async function refreshCurrentSession(): Promise<AuthSessionDto | null> {
-  const stored = getStoredAuthSession();
-
-  if (!stored) {
-    return null;
-  }
-
-  const response = await requestPublicJson(
-    "/session/refresh",
+export async function getSetupStatus() {
+  return requestPublicJson(
+    "/setup/status",
     {
-      body: JSON.stringify(
-        refreshSessionInputSchema.parse({
-          refreshToken: stored.refreshToken
-        })
-      ),
+      method: "GET"
+    },
+    setupStatusSchema
+  );
+}
+
+export async function bootstrapPlatform(input: BootstrapSetupInputDto): Promise<AuthSessionDto> {
+  const response = await requestPublicJson(
+    "/setup/bootstrap",
+    {
+      body: JSON.stringify(bootstrapSetupInputSchema.parse(input)),
       method: "POST"
     },
-    loginResponseSchema
+    bootstrapSetupResponseSchema
   );
 
   setStoredAuthSession(response);
   return response.session;
+}
+
+export async function refreshCurrentSession(): Promise<AuthSessionDto | null> {
+  const accessToken = await refreshAccessToken();
+
+  return accessToken ? getStoredAuthSession()?.session ?? null : null;
 }
 
 export async function fetchCurrentSession(): Promise<AuthSessionDto> {
