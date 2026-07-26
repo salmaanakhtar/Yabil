@@ -11,6 +11,7 @@ const root = path.resolve(import.meta.dirname, "..");
 const apiUrl = "http://127.0.0.1:3000/api/v1/setup/status";
 let api;
 let electronApp;
+const rendererErrors = [];
 
 try {
   await assertApiPortAvailable();
@@ -18,6 +19,7 @@ try {
   await waitForApi();
   electronApp = await launchDesktop();
   const page = await electronApp.firstWindow();
+  page.on("pageerror", (error) => rendererErrors.push(error));
 
   await signInAndSelectCompany(page);
   await verifyStockMaster(page);
@@ -25,6 +27,10 @@ try {
   await verifyGrvs(page);
   await verifyCustomersAndDebtorActivity(page);
   await verifySalesOrdersAndInvoices(page);
+
+  if (rendererErrors.length > 0) {
+    throw new Error(`Renderer error(s): ${rendererErrors.map((error) => error.message).join("; ")}`);
+  }
 
   console.log("Headed Electron E2E passed: stock, suppliers/creditors, GRVs, customers/debtors, sales orders, and invoices.");
 } finally {
@@ -108,6 +114,7 @@ async function verifyStockMaster(page) {
   await page.getByText("COLA-STR-12X100", { exact: true }).click();
   await page.getByRole("heading", { exact: true, name: "Item detail" }).waitFor();
   await verifyDetailPanelScroll(page, ".stock-panel--detail");
+  await verifyOpeningBalanceEditor(page);
 }
 
 async function verifySuppliersAndCreditorActivity(page) {
@@ -115,6 +122,7 @@ async function verifySuppliersAndCreditorActivity(page) {
   await page.getByRole("heading", { exact: true, name: "Suppliers" }).waitFor();
   await page.getByRole("button", { exact: true, name: "New supplier" }).click();
   await page.getByRole("heading", { exact: true, name: "New supplier" }).waitFor();
+  await verifyVisibleTextInputs(page, page.getByRole("dialog", { exact: true, name: "New supplier" }));
   await page.locator("#supplier-code").fill("E2E-SUP");
   await page.locator("#supplier-name").fill("E2E Supplier");
   await page.locator("#supplier-opening").fill("50");
@@ -125,6 +133,7 @@ async function verifySuppliersAndCreditorActivity(page) {
   await page.locator("#supplier-search").fill("");
   await verifyDocumentDetailToggle(page, "E2E Supplier", true);
   await page.getByRole("heading", { exact: true, name: "Financials and activity" }).waitFor();
+  await verifyVisibleTextInputs(page, page.locator(".account-financials"));
   await verifyDetailPanelScroll(page, ".account-financials");
   await page.locator("#supplier-payment-amount").fill("10");
   await page.locator("#supplier-payment-reference").fill("E2E-SUP-PAY-001");
@@ -139,6 +148,7 @@ async function verifyGrvs(page) {
   await page.getByRole("heading", { exact: true, name: "GRVs" }).waitFor();
   await page.getByRole("button", { exact: true, name: "New GRV" }).click();
   await page.getByRole("heading", { exact: true, name: "New GRV" }).waitFor();
+  await verifyVisibleTextInputs(page, page.getByRole("dialog", { exact: true, name: "New GRV" }));
   await page.locator("#grv-supplier").selectOption({ label: "E2E-SUP - E2E Supplier" });
   await page.locator("#grv-reference").fill("E2E-GRV-001");
   await page.locator("#grv-sku-0").selectOption({ label: "COLA-STR-12X100 - Cola Strawberry 12x100ml" });
@@ -159,6 +169,7 @@ async function verifyCustomersAndDebtorActivity(page) {
   await page.getByRole("heading", { exact: true, name: "Customers" }).waitFor();
   await page.getByRole("button", { exact: true, name: "New customer" }).click();
   await page.getByRole("heading", { exact: true, name: "New customer" }).waitFor();
+  await verifyVisibleTextInputs(page, page.getByRole("dialog", { exact: true, name: "New customer" }));
   await page.locator("#customer-code").fill("E2E-CUST");
   await page.locator("#customer-name").fill("E2E Customer");
   await page.locator("#customer-opening").fill("100");
@@ -169,6 +180,7 @@ async function verifyCustomersAndDebtorActivity(page) {
   await page.locator("#customer-search").fill("");
   await verifyDocumentDetailToggle(page, "E2E Customer", true);
   await page.getByRole("heading", { exact: true, name: "Financials and activity" }).waitFor();
+  await verifyVisibleTextInputs(page, page.locator(".account-financials"));
   await verifyDetailPanelScroll(page, ".account-financials");
   await page.locator("#customer-payment-amount").fill("15");
   await page.locator("#customer-payment-reference").fill("E2E-CUST-PAY-001");
@@ -182,6 +194,7 @@ async function verifySalesOrdersAndInvoices(page) {
   await page.getByRole("heading", { exact: true, name: "Sales Orders" }).waitFor();
   await page.getByRole("button", { exact: true, name: "New sales order" }).click();
   await page.getByRole("heading", { exact: true, name: "New Sales Order" }).waitFor();
+  await verifyVisibleTextInputs(page, page.getByRole("dialog", { exact: true, name: "New Sales Order" }));
   await page.locator("#sales-customer").selectOption({ label: "E2E-CUST - E2E Customer (P1)" });
   await page.locator("#sales-reference").fill("E2E-SO-001");
   await page.locator("#sales-sku-0").selectOption({ label: "COLA-STR-12X100 - Cola Strawberry 12x100ml" });
@@ -216,6 +229,28 @@ async function verifyDetailPanelScroll(page, selector) {
 
   if (result.scrollHeight > result.clientHeight && result.after <= result.before) {
     throw new Error(`${selector} has overflowing content but cannot be scrolled.`);
+  }
+}
+
+async function verifyOpeningBalanceEditor(page) {
+  await page.getByRole("button", { exact: true, name: "Opening Balance" }).click();
+  const dialog = page.getByRole("dialog", { exact: true, name: "Record Opening Balance" });
+  await dialog.waitFor();
+  await dialog.locator("#opening-balance-occurred-at").focus();
+  await dialog.locator("#opening-balance-quantity").fill("5");
+  await dialog.locator("#opening-balance-unit-cost").fill("10");
+  await dialog.locator("#opening-balance-note").fill("E2E opening balance input check");
+  await dialog.getByRole("button", { exact: true, name: "Close" }).click();
+  await dialog.waitFor({ state: "hidden" });
+}
+
+async function verifyVisibleTextInputs(page, container) {
+  const fields = container.locator("input:not([disabled]):not([readonly]):not([type=hidden]), textarea:not([disabled]):not([readonly])");
+  const count = await fields.count();
+
+  for (let index = 0; index < count; index += 1) {
+    await fields.nth(index).focus();
+    await container.waitFor();
   }
 }
 
