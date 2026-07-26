@@ -98,13 +98,6 @@ const initialDepartmentForm: DepartmentFormState = {
   name: ""
 };
 
-const initialOpeningBalanceForm: OpeningBalanceFormState = {
-  note: "",
-  occurredAt: new Date().toISOString().slice(0, 16),
-  quantity: "",
-  unitCost: ""
-};
-
 const UOM_OPTIONS = [
   { label: "Each", value: "ea" },
   { label: "Millilitre", value: "ml" },
@@ -132,7 +125,7 @@ export function StockWorkbenchScreen({ onNavigate }: { onNavigate: (module: AppM
   );
   const [skuForm, setSkuForm] = useState<SkuFormState>(createEmptySkuForm());
   const [openingBalanceForm, setOpeningBalanceForm] = useState<OpeningBalanceFormState>(
-    initialOpeningBalanceForm
+    createOpeningBalanceForm
   );
 
   const filters: StockMasterFiltersClient = {
@@ -276,7 +269,7 @@ export function StockWorkbenchScreen({ onNavigate }: { onNavigate: (module: AppM
     onSuccess: async () => {
       await invalidateStockQueries(queryClient);
       setEditorMode("none");
-      setOpeningBalanceForm(initialOpeningBalanceForm);
+      setOpeningBalanceForm(createOpeningBalanceForm());
       setNotice({ kind: "success", message: "Opening balance recorded." });
     }
   });
@@ -538,7 +531,7 @@ export function StockWorkbenchScreen({ onNavigate }: { onNavigate: (module: AppM
                             kind="ghost"
                             onClick={() => {
                               setOpeningBalanceForm({
-                                ...initialOpeningBalanceForm,
+                                ...createOpeningBalanceForm(),
                                 unitCost: selectedSkuQuery.data
                                   ? String(selectedSkuQuery.data.lastCost)
                                   : ""
@@ -880,48 +873,28 @@ export function StockWorkbenchScreen({ onNavigate }: { onNavigate: (module: AppM
               <TextInput
                 id="opening-balance-occurred-at"
                 labelText="Occurred at"
-                onChange={(event) =>
-                  setOpeningBalanceForm((current) => ({
-                    ...current,
-                    occurredAt: event.currentTarget.value
-                  }))
-                }
+                onChange={(event) => updateField(setOpeningBalanceForm, "occurredAt", event.currentTarget.value)}
                 type="datetime-local"
                 value={openingBalanceForm.occurredAt}
               />
               <TextInput
                 id="opening-balance-quantity"
                 labelText="Quantity"
-                onChange={(event) =>
-                  setOpeningBalanceForm((current) => ({
-                    ...current,
-                    quantity: event.currentTarget.value
-                  }))
-                }
+                onChange={(event) => updateField(setOpeningBalanceForm, "quantity", event.currentTarget.value)}
                 type="number"
                 value={openingBalanceForm.quantity}
               />
               <TextInput
                 id="opening-balance-unit-cost"
                 labelText="Unit cost"
-                onChange={(event) =>
-                  setOpeningBalanceForm((current) => ({
-                    ...current,
-                    unitCost: event.currentTarget.value
-                  }))
-                }
+                onChange={(event) => updateField(setOpeningBalanceForm, "unitCost", event.currentTarget.value)}
                 type="number"
                 value={openingBalanceForm.unitCost}
               />
               <TextArea
                 id="opening-balance-note"
                 labelText="Note"
-                onChange={(event) =>
-                  setOpeningBalanceForm((current) => ({
-                    ...current,
-                    note: event.currentTarget.value
-                  }))
-                }
+                onChange={(event) => updateField(setOpeningBalanceForm, "note", event.currentTarget.value)}
                 rows={4}
                 value={openingBalanceForm.note}
               />
@@ -1186,6 +1159,15 @@ function formatStockMasterDescription(row: StockMasterRowDto): string {
 
 function createEmptyVariantAttributes(): VariantRowState[] {
   return [{ name: "", value: "" }];
+}
+
+function createOpeningBalanceForm(): OpeningBalanceFormState {
+  return {
+    note: "",
+    occurredAt: new Date().toISOString().slice(0, 16),
+    quantity: "",
+    unitCost: ""
+  };
 }
 
 function createEmptySkuFields(): SkuFormFields {
