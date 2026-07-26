@@ -10,14 +10,15 @@ import { createSalesOrderPdfBlob, downloadSalesOrderPdf } from "../lib/sales-doc
 import { confirmSalesOrder, createSalesOrder, getSalesOrder, listCustomers, listSalesOrders, updateSalesOrder } from "../lib/sales-api";
 import { listStockMasterRows } from "../lib/stock-api";
 
-type LineForm = { boxCount: string; quantity: string; skuId: string; unitPriceIncl: string; weightKg: string };
-const emptyLine = (): LineForm => ({ boxCount: "", quantity: "", skuId: "", unitPriceIncl: "", weightKg: "" });
+type LineForm = { boxCount: string; id: string; quantity: string; skuId: string; unitPriceIncl: string; weightKg: string };
+const emptyLine = (): LineForm => ({ boxCount: "", id: crypto.randomUUID(), quantity: "", skuId: "", unitPriceIncl: "", weightKg: "" });
 
 export function SalesOrdersWorkbenchScreen({ onNavigate }: { onNavigate: (module: AppModule) => void }) {
   const { hasPermission, session } = useAuth();
   const queryClient = useQueryClient();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editorOpen, setEditorOpen] = useState(false);
   const [customerId, setCustomerId] = useState("");
   const [customerReference, setCustomerReference] = useState("");
   const [orderDate, setOrderDate] = useState(toDateTimeLocal(new Date().toISOString()));
@@ -56,9 +57,8 @@ export function SalesOrdersWorkbenchScreen({ onNavigate }: { onNavigate: (module
     onSuccess: async (order) => {
       await queryClient.invalidateQueries({ queryKey: ["sales-orders"] });
       setSelectedId(order.id);
-      setEditingId(null);
-      reset();
       setNotice(`Sales Order ${order.salesOrderNumber} saved.`);
+      closeEditor();
     }
   });
   const confirm = useMutation({
@@ -78,42 +78,56 @@ export function SalesOrdersWorkbenchScreen({ onNavigate }: { onNavigate: (module
   function updateLine(index: number, patch: Partial<LineForm>) {
     setLines((current) => current.map((line, lineIndex) => index === lineIndex ? { ...line, ...patch } : line));
   }
-  function reset() {
+  function resetForm() {
     setCustomerId(""); setCustomerReference(""); setOrderDate(toDateTimeLocal(new Date().toISOString()));
     setSalesRepresentative(""); setDiscountExcl("0"); setNote(""); setLines([emptyLine()]);
   }
+  function beginNew() { setEditingId(null); resetForm(); setEditorOpen(true); }
+  function closeEditor() { setEditorOpen(false); setEditingId(null); resetForm(); }
   function beginEdit() {
     const order = selected.data;
     if (!order) return;
     setEditingId(order.id); setCustomerId(order.customerId); setCustomerReference(order.customerReference);
     setOrderDate(toDateTimeLocal(order.orderDate)); setSalesRepresentative(order.salesRepresentative ?? "Unassigned");
     setDiscountExcl(String(order.discountExcl ?? 0)); setNote(order.note ?? "");
-    setLines(order.lines.map((line) => ({ boxCount: String(line.boxCount ?? line.quantity), quantity: String(line.quantity), skuId: line.skuId, unitPriceIncl: String(line.unitPriceIncl), weightKg: String(line.weightKg ?? 0) })));
+    setLines(order.lines.map((line) => ({ boxCount: String(line.boxCount ?? line.quantity), id: crypto.randomUUID(), quantity: String(line.quantity), skuId: line.skuId, unitPriceIncl: String(line.unitPriceIncl), weightKg: String(line.weightKg ?? 0) })));
+    setEditorOpen(true);
   }
   async function previewPdf() {
-    if (!selected.data) return;
-    setPdfPreviewUrl(URL.createObjectURL(await createSalesOrderPdfBlob(selected.data)));
+    if (selected.data) setPdfPreviewUrl(URL.createObjectURL(await createSalesOrderPdfBlob(selected.data)));
   }
   async function downloadPdf() { if (selected.data) await downloadSalesOrderPdf(selected.data); }
   function closePdfPreview() { if (pdfPreviewUrl) URL.revokeObjectURL(pdfPreviewUrl); setPdfPreviewUrl(null); }
+  const actionError = save.error ?? confirm.error;
 
-  return <PageShell mode="desktop" showHeader={false} title="Sales Orders"><div className="module-workspace">
-    <ModuleNavigation active="sales-orders" onNavigate={onNavigate} />
-    {notice ? <InlineNotification kind="success" lowContrast subtitle={notice} title="Saved" /> : null}
-    {save.error || confirm.error ? <InlineNotification kind="error" lowContrast subtitle={(save.error ?? confirm.error) instanceof Error ? (save.error ?? confirm.error as Error).message : "Sales Order could not be saved."} title="Action failed" /> : null}
-    <div className="grv-layout">
-      <Layer><Tile className="document-panel document-panel--list"><div className="stock-panel__header"><h2>Sales Orders</h2><span>{orders.data?.length ?? 0} quotes</span></div><div className="document-table-wrapper"><table className="document-table"><thead><tr><th>Number</th><th>Date</th><th>Customer</th><th>Reference</th><th>Total incl</th></tr></thead><tbody>{(orders.data ?? []).map((order) => <tr className={selectedId === order.id ? "stock-row--selected" : ""} key={order.id} onClick={() => setSelectedId(order.id)}><td>{order.salesOrderNumber}</td><td>{date(order.orderDate)}</td><td>{order.customerName}</td><td>{order.customerReference}</td><td>{money(order.totalIncl)}</td></tr>)}</tbody></table></div></Tile></Layer>
-      {canManage ? <Layer><Tile className="document-panel document-panel--form"><div className="stock-panel__header"><h2>{editingId ? "Edit Sales Order" : "New Sales Order"}</h2>{editingId ? <Button kind="ghost" onClick={() => { setEditingId(null); reset(); }} size="sm">Cancel edit</Button> : null}</div>
-        <div className="document-form-grid"><Select id="sales-customer" labelText="Customer" onChange={(event) => setCustomerId(event.currentTarget.value)} value={customerId}><SelectItem text="Select customer" value="" />{(customers.data ?? []).filter((customer) => customer.status === "active").map((customer) => <SelectItem key={customer.id} text={`${customer.code} - ${customer.name} (${customer.defaultPriceTier.toUpperCase()})`} value={customer.id} />)}</Select><TextInput id="sales-reference" labelText="Customer reference" onChange={(event) => setCustomerReference(event.currentTarget.value)} value={customerReference} /><TextInput id="sales-date" labelText="Quote date" onChange={(event) => setOrderDate(event.currentTarget.value)} type="datetime-local" value={orderDate} /><TextInput id="sales-representative" labelText="Sales representative" onChange={(event) => setSalesRepresentative(event.currentTarget.value)} placeholder={session?.user.displayName ?? "Unassigned"} value={salesRepresentative} /><TextInput id="sales-discount" labelText="Discount excl VAT" onChange={(event) => setDiscountExcl(event.currentTarget.value)} type="number" value={discountExcl} /><TextArea id="sales-note" labelText="Note" onChange={(event) => setNote(event.currentTarget.value)} value={note} /></div>
-        <div className="grv-lines"><div className="stock-panel__header"><h3>Quote lines</h3><Button kind="tertiary" onClick={() => setLines((current) => [...current, emptyLine()])} renderIcon={Add} size="sm">Add line</Button></div>{lines.map((line, index) => <div className="grv-line" key={index}><Select id={`sales-sku-${index}`} labelText="SKU" onChange={(event) => updateLine(index, { skuId: event.currentTarget.value })} value={line.skuId}><SelectItem text="Select SKU" value="" />{(stockRows.data ?? []).map((sku) => <SelectItem key={sku.skuId} text={`${sku.stockCode} - ${sku.description}`} value={sku.skuId} />)}</Select><TextInput id={`sales-qty-${index}`} labelText="Quantity" onChange={(event) => updateLine(index, { quantity: event.currentTarget.value })} type="number" value={line.quantity} /><TextInput id={`sales-boxes-${index}`} labelText="No. of boxes" onChange={(event) => updateLine(index, { boxCount: event.currentTarget.value })} placeholder="Defaults to quantity" type="number" value={line.boxCount} /><TextInput id={`sales-weight-${index}`} labelText="Line weight kg" onChange={(event) => updateLine(index, { weightKg: event.currentTarget.value })} type="number" value={line.weightKg} /><TextInput id={`sales-price-${index}`} labelText="Unit price incl VAT (override)" onChange={(event) => updateLine(index, { unitPriceIncl: event.currentTarget.value })} type="number" value={line.unitPriceIncl} /><Button hasIconOnly iconDescription="Remove line" kind="ghost" onClick={() => setLines((current) => current.length > 1 ? current.filter((_, lineIndex) => lineIndex !== index) : current)} renderIcon={TrashCan} size="sm" /></div>)}</div>
-        <div className="document-actions"><Button disabled={save.isPending || !customerId || !customerReference || lines.some((line) => !line.skuId || !line.quantity)} onClick={() => save.mutate()} renderIcon={Save}>{editingId ? "Save changes" : "Save Sales Order"}</Button></div>
-      </Tile></Layer> : null}
-      {selected.data ? <Layer><Tile className="document-panel grv-detail"><div className="stock-panel__header"><div><h2>{selected.data.salesOrderNumber}</h2><span>{selected.data.customerName} - {selected.data.customerReference}</span></div><div className="stock-detail-actions"><Button kind="ghost" onClick={() => void previewPdf()} renderIcon={DocumentPdf} size="sm">Preview PDF</Button><Button kind="ghost" onClick={() => void downloadPdf()} renderIcon={Download} size="sm">Download PDF</Button>{canManage ? <Button kind="ghost" onClick={beginEdit} size="sm">Edit</Button> : null}{canManage ? <Button disabled={confirm.isPending} onClick={() => confirm.mutate(selected.data!.id)} size="sm">Confirm and create Invoice</Button> : null}</div></div><p className="stock-muted">Sales rep: {selected.data.salesRepresentative ?? "Unassigned"} - Terms: {selected.data.customerTerms ?? "-"}</p><div className="document-table-wrapper"><table className="document-table"><thead><tr><th>SKU</th><th>Boxes</th><th>Quantity</th><th>Weight kg</th><th>Price excl</th><th>VAT</th><th>Price incl</th></tr></thead><tbody>{selected.data.lines.map((line) => <tr key={line.id}><td>{line.stockCode} - {line.skuDescription}</td><td>{line.boxCount ?? line.quantity}</td><td>{line.quantity}</td><td>{line.weightKg ?? 0}</td><td>{money(line.unitPriceExcl)}</td><td>{money(line.vatAmount)}</td><td>{money(line.unitPriceIncl)}</td></tr>)}</tbody></table></div><p className="grv-total">Discount excl {money(selected.data.discountExcl ?? 0)} - Total excl {money(selected.data.subtotalExcl)} - VAT {money(selected.data.vatAmount)} - Total incl {money(selected.data.totalIncl)}</p></Tile></Layer> : null}
-    </div>
-    <Modal modalHeading={selected.data ? `${selected.data.salesOrderNumber} PDF` : "Sales Order PDF"} onRequestClose={closePdfPreview} open={Boolean(pdfPreviewUrl)} passiveModal>{pdfPreviewUrl ? <><iframe className="grv-pdf-preview" src={pdfPreviewUrl} title="Sales Order PDF preview" /><div className="document-actions"><Button onClick={() => void downloadPdf()} renderIcon={Download}>Download PDF</Button></div></> : null}</Modal>
-  </div></PageShell>;
+  return (
+    <PageShell mode="desktop" showHeader={false} title="Sales Orders">
+      <div className="module-workspace">
+        <ModuleNavigation active="sales-orders" onNavigate={onNavigate} />
+        {notice ? <InlineNotification kind="success" lowContrast subtitle={notice} title="Saved" /> : null}
+        {actionError ? <InlineNotification kind="error" lowContrast subtitle={getErrorMessage(actionError)} title="Action failed" /> : null}
+        <div className={`document-workspace-layout${selected.data ? " document-workspace-layout--detail-open" : ""}`}>
+          <Layer><Tile className="document-panel document-panel--table">
+            <div className="stock-panel__header stock-panel__header--master">
+              <div className="stock-panel__title-group"><h2>Sales Orders</h2><span>{orders.data?.length ?? 0} quotes</span></div>
+              {canManage ? <div className="stock-panel__header-actions"><Button onClick={beginNew} renderIcon={Add} size="sm">New sales order</Button></div> : null}
+            </div>
+            <div className="document-table-wrapper"><table className="document-table"><thead><tr><th>Number</th><th>Date</th><th>Customer</th><th>Reference</th><th>Total incl</th></tr></thead><tbody>{(orders.data ?? []).map((order) => <tr className={selectedId === order.id ? "stock-row--selected" : ""} key={order.id} onClick={() => setSelectedId(order.id)}><td>{order.salesOrderNumber}</td><td>{date(order.orderDate)}</td><td>{order.customerName}</td><td>{order.customerReference}</td><td>{money(order.totalIncl)}</td></tr>)}</tbody></table></div>
+          </Tile></Layer>
+          {selected.data ? <Layer><Tile className="document-panel document-panel--detail"><div className="stock-panel__header"><div><h2>{selected.data.salesOrderNumber}</h2><span>{selected.data.customerName} - {selected.data.customerReference}</span></div><div className="stock-detail-actions"><Button kind="ghost" onClick={() => setSelectedId(null)} size="sm">Close</Button><Button kind="ghost" onClick={() => void previewPdf()} renderIcon={DocumentPdf} size="sm">Preview PDF</Button><Button kind="ghost" onClick={() => void downloadPdf()} renderIcon={Download} size="sm">Download PDF</Button>{canManage ? <Button kind="ghost" onClick={beginEdit} size="sm">Edit</Button> : null}{canManage ? <Button disabled={confirm.isPending} onClick={() => confirm.mutate(selected.data!.id)} size="sm">Confirm and create Invoice</Button> : null}</div></div><p className="stock-muted">Sales rep: {selected.data.salesRepresentative ?? "Unassigned"} - Terms: {selected.data.customerTerms ?? "-"}</p><div className="document-table-wrapper"><table className="document-table"><thead><tr><th>SKU</th><th>Boxes</th><th>Quantity</th><th>Weight kg</th><th>Price excl</th><th>VAT</th><th>Price incl</th></tr></thead><tbody>{selected.data.lines.map((line) => <tr key={line.id}><td>{line.stockCode} - {line.skuDescription}</td><td>{line.boxCount ?? line.quantity}</td><td>{line.quantity}</td><td>{line.weightKg ?? 0}</td><td>{money(line.unitPriceExcl)}</td><td>{money(line.vatAmount)}</td><td>{money(line.unitPriceIncl)}</td></tr>)}</tbody></table></div><p className="grv-total">Discount excl {money(selected.data.discountExcl ?? 0)} - Total excl {money(selected.data.subtotalExcl)} - VAT {money(selected.data.vatAmount)} - Total incl {money(selected.data.totalIncl)}</p></Tile></Layer> : null}
+        </div>
+        <Modal className="document-editor-modal" modalHeading={editingId ? "Edit Sales Order" : "New Sales Order"} onRequestClose={() => !save.isPending && closeEditor()} open={editorOpen} size="lg">
+          <div className="document-form-grid"><Select id="sales-customer" labelText="Customer" onChange={(event) => setCustomerId(event.currentTarget.value)} value={customerId}><SelectItem text="Select customer" value="" />{(customers.data ?? []).filter((customer) => customer.status === "active").map((customer) => <SelectItem key={customer.id} text={`${customer.code} - ${customer.name} (${customer.defaultPriceTier.toUpperCase()})`} value={customer.id} />)}</Select><TextInput id="sales-reference" labelText="Customer reference" onChange={(event) => setCustomerReference(event.currentTarget.value)} value={customerReference} /><TextInput id="sales-date" labelText="Quote date" onChange={(event) => setOrderDate(event.currentTarget.value)} type="datetime-local" value={orderDate} /><TextInput id="sales-representative" labelText="Sales representative" onChange={(event) => setSalesRepresentative(event.currentTarget.value)} placeholder={session?.user.displayName ?? "Unassigned"} value={salesRepresentative} /><TextInput id="sales-discount" labelText="Discount excl VAT" onChange={(event) => setDiscountExcl(event.currentTarget.value)} type="number" value={discountExcl} /><TextArea id="sales-note" labelText="Note" onChange={(event) => setNote(event.currentTarget.value)} value={note} /></div>
+          <div className="grv-lines"><div className="stock-panel__header"><h3>Quote lines</h3><Button kind="tertiary" onClick={() => setLines((current) => [...current, emptyLine()])} renderIcon={Add} size="sm">Add line</Button></div>{lines.map((line, index) => <div className="grv-line" key={line.id}><Select id={`sales-sku-${index}`} labelText="SKU" onChange={(event) => updateLine(index, { skuId: event.currentTarget.value })} value={line.skuId}><SelectItem text="Select SKU" value="" />{(stockRows.data ?? []).map((sku) => <SelectItem key={sku.skuId} text={`${sku.stockCode} - ${sku.description}`} value={sku.skuId} />)}</Select><TextInput id={`sales-qty-${index}`} labelText="Quantity" onChange={(event) => updateLine(index, { quantity: event.currentTarget.value })} type="number" value={line.quantity} /><TextInput id={`sales-boxes-${index}`} labelText="No. of boxes" onChange={(event) => updateLine(index, { boxCount: event.currentTarget.value })} placeholder="Defaults to quantity" type="number" value={line.boxCount} /><TextInput id={`sales-weight-${index}`} labelText="Line weight kg" onChange={(event) => updateLine(index, { weightKg: event.currentTarget.value })} type="number" value={line.weightKg} /><TextInput id={`sales-price-${index}`} labelText="Unit price incl VAT (override)" onChange={(event) => updateLine(index, { unitPriceIncl: event.currentTarget.value })} type="number" value={line.unitPriceIncl} /><Button hasIconOnly iconDescription="Remove line" kind="ghost" onClick={() => setLines((current) => current.length > 1 ? current.filter((_, lineIndex) => lineIndex !== index) : current)} renderIcon={TrashCan} size="sm" /></div>)}</div>
+          <div className="document-actions"><Button disabled={save.isPending || !customerId || !customerReference || lines.some((line) => !line.skuId || !line.quantity)} onClick={() => save.mutate()} renderIcon={Save}>{editingId ? "Save changes" : "Save Sales Order"}</Button></div>
+        </Modal>
+        <Modal modalHeading={selected.data ? `${selected.data.salesOrderNumber} PDF` : "Sales Order PDF"} onRequestClose={closePdfPreview} open={Boolean(pdfPreviewUrl)} passiveModal>{pdfPreviewUrl ? <><iframe className="grv-pdf-preview" src={pdfPreviewUrl} title="Sales Order PDF preview" /><div className="document-actions"><Button onClick={() => void downloadPdf()} renderIcon={Download}>Download PDF</Button></div></> : null}</Modal>
+      </div>
+    </PageShell>
+  );
 }
 
 function money(value: number) { return value.toFixed(2); }
 function date(value: string) { return new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(value)); }
+function getErrorMessage(error: unknown) { return error instanceof Error ? error.message : "Sales Order could not be saved."; }
 function toDateTimeLocal(value: string) { const current = new Date(value); return new Date(current.getTime() - current.getTimezoneOffset() * 60_000).toISOString().slice(0, 16); }
