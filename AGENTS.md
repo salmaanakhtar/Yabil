@@ -114,6 +114,7 @@ Update `AGENTS.md` first with confirmed product context, module scope, and agree
 - Company isolation direction: one database per company
 - Permissions direction for v1: basic roles
 - Performance direction: MongoDB indexes are initialized once per warm API runtime; authenticated requests retain session-revocation validation without rebuilding the full user/company view; desktop reference data uses a short cache window and invalidates after mutations
+- Production API deployment: the Vercel `api/v1/index.ts` function is explicitly pinned to the Mumbai region (`bom1`) in `vercel.json`; verify the deployed function region after every region-related release
 - Phase 3 delivery highlights:
   - MongoDB-backed stock repositories now exist alongside the in-memory development path
   - the desktop stock master is wired to the live API with create/edit/opening-balance/deactivate flows

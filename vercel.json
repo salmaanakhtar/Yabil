@@ -3,7 +3,10 @@
   "buildCommand": "corepack pnpm --filter @yabil/api build",
   "functions": {
     "api/v1/index.ts": {
-      "maxDuration": 30
+      "maxDuration": 30,
+      "regions": [
+        "bom1"
+      ]
     }
   },
   "installCommand": "corepack pnpm install --frozen-lockfile",
