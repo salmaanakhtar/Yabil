@@ -125,6 +125,16 @@ describe("auth API", () => {
     expect(selectCompanyBody.session.activeCompanyId).toBe(testConfig.defaultCompanyId);
     expect(selectCompanyBody.session.activeRole).toBe("admin");
 
+    const staleTokenResponse = await server.inject({
+      headers: {
+        authorization: `Bearer ${loginBody.accessToken}`
+      },
+      method: "GET",
+      url: "/api/v1/stock-skus?status=active&sortBy=stockCode"
+    });
+
+    expect(staleTokenResponse.statusCode).toBe(401);
+
     const stockResponse = await server.inject({
       headers: {
         authorization: `Bearer ${selectCompanyBody.accessToken}`

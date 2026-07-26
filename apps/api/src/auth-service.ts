@@ -45,7 +45,6 @@ export interface SelectCompanyResult {
 
 export interface AuthenticatedSession {
   payload: AccessTokenPayload;
-  session: AuthSessionDto;
 }
 
 export class AuthService {
@@ -80,21 +79,19 @@ export class AuthService {
       throw new UnauthorizedError("The access token does not match the active session.");
     }
 
-    const session = await this.buildSession(sessionRecord.userId, sessionRecord.activeCompanyId);
-    const activeMembership = session.companies.find(
-      (item) => item.companyId === session.activeCompanyId
-    ) ?? null;
+    if (sessionRecord.activeCompanyId !== accessPayload.activeCompanyId) {
+      throw new UnauthorizedError("Your access token no longer matches the active company.");
+    }
 
     return {
       payload: {
-        activeCompanyId: session.activeCompanyId,
-        companyRole: activeMembership?.role ?? null,
-        displayName: session.user.displayName,
+        activeCompanyId: accessPayload.activeCompanyId,
+        companyRole: accessPayload.companyRole,
+        displayName: accessPayload.displayName,
         sessionId: sessionRecord.id,
-        userId: session.user.id,
-        username: session.user.username
-      },
-      session
+        userId: accessPayload.userId,
+        username: accessPayload.username
+      }
     };
   }
 

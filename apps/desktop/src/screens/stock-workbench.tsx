@@ -162,6 +162,17 @@ export function StockWorkbenchScreen({ onNavigate }: { onNavigate: (module: AppM
     queryKey: ["stock-history", session?.activeCompanyId, selectedSkuId]
   });
 
+  function prefetchSkuDetail(skuId: string) {
+    void queryClient.prefetchQuery({
+      queryFn: () => getStockSku(skuId),
+      queryKey: ["stock-sku", session?.activeCompanyId, skuId]
+    });
+    void queryClient.prefetchQuery({
+      queryFn: () => getHistorySummary(skuId),
+      queryKey: ["stock-history", session?.activeCompanyId, skuId]
+    });
+  }
+
   useEffect(() => {
     const rows = stockMasterQuery.data ?? [];
 
@@ -462,6 +473,7 @@ export function StockWorkbenchScreen({ onNavigate }: { onNavigate: (module: AppM
                         <tr
                           className={row.skuId === selectedSkuId ? "stock-row--selected" : undefined}
                           key={row.skuId}
+                          onMouseEnter={() => prefetchSkuDetail(row.skuId)}
                           onClick={() =>
                             setSelectedSkuId((current) => (current === row.skuId ? null : row.skuId))
                           }
@@ -565,7 +577,17 @@ export function StockWorkbenchScreen({ onNavigate }: { onNavigate: (module: AppM
                 </div>
 
                 {selectedSkuQuery.isLoading || historySummaryQuery.isLoading ? (
-                  <p className="stock-muted">Loading item detail...</p>
+                  <div className="stock-detail-content">
+                    <div className="stock-detail-grid">
+                      <DetailItem label="Department" value={selectedSkuRow?.departmentName ?? "-"} />
+                      <DetailItem label="Parent Item" value={selectedSkuRow?.itemName ?? "-"} />
+                      <DetailItem label="Description" value={selectedSkuRow?.description ?? "-"} />
+                      <DetailItem label="Stock Code" value={selectedSkuRow?.stockCode ?? "-"} />
+                      <DetailItem label="On hand" value={selectedSkuRow ? formatMoney(selectedSkuRow.currentOnHand) : "-"} />
+                      <DetailItem label="Status" value={selectedSkuRow?.status ?? "-"} />
+                    </div>
+                    <p className="stock-muted">Loading remaining item detail and history...</p>
+                  </div>
                 ) : !selectedSkuRow || !selectedSkuQuery.data || !historySummaryQuery.data ? (
                   <div className="stock-empty-state">
                     <p>Select a stock row to view its detail.</p>

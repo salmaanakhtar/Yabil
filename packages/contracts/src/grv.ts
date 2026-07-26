@@ -104,6 +104,8 @@ export const grvSchema = z.object({
 });
 
 export const grvFiltersSchema = z.object({
+  limit: z.coerce.number().int().min(1).max(500).optional(),
+  offset: z.coerce.number().int().min(0).optional(),
   search: z.string().trim().min(1).optional(),
   status: z.enum(["posted", "voided", "all"]).optional(),
   supplierId: z.string().trim().min(1).optional()

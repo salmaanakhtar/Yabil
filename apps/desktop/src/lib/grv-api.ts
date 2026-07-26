@@ -39,6 +39,8 @@ export async function listGrvs(filters: z.input<typeof grvFiltersSchema>) {
   if (parsed.search) query.set("search", parsed.search);
   if (parsed.status) query.set("status", parsed.status);
   if (parsed.supplierId) query.set("supplierId", parsed.supplierId);
+  if (parsed.limit) query.set("limit", String(parsed.limit));
+  if (parsed.offset) query.set("offset", String(parsed.offset));
   const suffix = query.size ? `?${query.toString()}` : "";
   return requestAuthenticatedJson(`/grvs${suffix}`, { method: "GET" }, z.array(grvSchema));
 }

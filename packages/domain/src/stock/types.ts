@@ -203,6 +203,8 @@ export interface CreateGrvInput {
 export type UpdateGrvInput = CreateGrvInput;
 
 export interface GrvFilters {
+  limit?: number;
+  offset?: number;
   search?: string;
   status?: GrvStatus | "all";
   supplierId?: string;
@@ -296,7 +298,7 @@ export interface CreateSalesOrderInput {
   salesRepresentative?: string;
 }
 export type UpdateSalesOrderInput = CreateSalesOrderInput;
-export interface SalesDocumentFilters { customerId?: string; search?: string; }
+export interface SalesDocumentFilters { customerId?: string; limit?: number; offset?: number; search?: string; }
 
 export type AccountPartyType = "customer" | "supplier";
 export type PaymentMethod = "bank_transfer" | "card" | "cash" | "cheque" | "other";
@@ -462,6 +464,8 @@ export interface InvoiceIssueInput {
 
 export interface StockMasterFilters {
   departmentId?: string;
+  limit?: number;
+  offset?: number;
   search?: string;
   sortBy?: StockMasterSortKey;
   status?: EntityStatus | "all";
