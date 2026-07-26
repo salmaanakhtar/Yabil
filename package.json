@@ -12,6 +12,7 @@
     "dev:api": "corepack pnpm --filter @yabil/api dev",
     "dev:desktop": "corepack pnpm --filter @yabil/desktop dev",
     "test": "corepack pnpm -r --if-present test",
+    "test:e2e:headed": "corepack pnpm build && node scripts/e2e-headed.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit && corepack pnpm -r --if-present typecheck"
   },
   "devDependencies": {
@@ -19,6 +20,7 @@
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.4",
+    "playwright": "1.56.1",
     "typescript": "^5.7.2",
     "vite": "^6.0.3",
     "vitest": "^2.1.8"
