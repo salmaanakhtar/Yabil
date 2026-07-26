@@ -1,0 +1,34 @@
+import { Button, Layer, Modal, Tile } from "@carbon/react";
+import { DocumentPdf, Download } from "@carbon/icons-react";
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { PageShell } from "@yabil/ui";
+
+import { type AppModule, ModuleNavigation } from "../components/module-navigation";
+import { createInvoicePdfBlob, downloadInvoicePdf } from "../lib/sales-document-pdf";
+import { getInvoice, listInvoices } from "../lib/sales-api";
+
+export function InvoicesWorkbenchScreen({ onNavigate }: { onNavigate: (module: AppModule) => void }) {
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [pdfPreviewUrl, setPdfPreviewUrl] = useState<string | null>(null);
+  const invoices = useQuery({ queryKey: ["invoices"], queryFn: () => listInvoices() });
+  const selected = useQuery({ queryKey: ["invoice", selectedId], queryFn: () => getInvoice(selectedId as string), enabled: Boolean(selectedId) });
+
+  async function previewPdf() {
+    if (selected.data) setPdfPreviewUrl(URL.createObjectURL(await createInvoicePdfBlob(selected.data)));
+  }
+  async function downloadPdf() { if (selected.data) await downloadInvoicePdf(selected.data); }
+  function closePdfPreview() { if (pdfPreviewUrl) URL.revokeObjectURL(pdfPreviewUrl); setPdfPreviewUrl(null); }
+
+  return <PageShell mode="desktop" showHeader={false} title="Invoices"><div className="module-workspace">
+    <ModuleNavigation active="invoices" onNavigate={onNavigate} />
+    <div className="document-layout">
+      <Layer><Tile className="document-panel"><div className="stock-panel__header"><h2>Invoices</h2><span>{invoices.data?.length ?? 0} issued</span></div><div className="document-table-wrapper"><table className="document-table"><thead><tr><th>Number</th><th>Date</th><th>Customer</th><th>Reference</th><th>Total incl</th></tr></thead><tbody>{(invoices.data ?? []).map((invoice) => <tr className={selectedId === invoice.id ? "stock-row--selected" : ""} key={invoice.id} onClick={() => setSelectedId(invoice.id)}><td>{invoice.invoiceNumber}</td><td>{date(invoice.issuedAt)}</td><td>{invoice.customerName}</td><td>{invoice.customerReference}</td><td>{money(invoice.totalIncl)}</td></tr>)}</tbody></table></div></Tile></Layer>
+      {selected.data ? <Layer><Tile className="document-panel"><div className="stock-panel__header"><div><h2>{selected.data.invoiceNumber}</h2><span>From {selected.data.sourceSalesOrderNumber} - {selected.data.customerName}</span></div><div className="stock-detail-actions"><Button kind="ghost" onClick={() => void previewPdf()} renderIcon={DocumentPdf} size="sm">Preview PDF</Button><Button kind="ghost" onClick={() => void downloadPdf()} renderIcon={Download} size="sm">Download PDF</Button></div></div><p className="stock-muted">Sales rep: {selected.data.salesRepresentative ?? "Unassigned"} - Terms: {selected.data.customerTerms ?? "-"}</p><div className="document-table-wrapper"><table className="document-table"><thead><tr><th>SKU</th><th>Boxes</th><th>Quantity</th><th>Weight kg</th><th>Price excl</th><th>VAT</th><th>Price incl</th></tr></thead><tbody>{selected.data.lines.map((line) => <tr key={line.id}><td>{line.stockCode} - {line.skuDescription}</td><td>{line.boxCount ?? line.quantity}</td><td>{line.quantity}</td><td>{line.weightKg ?? 0}</td><td>{money(line.unitPriceExcl)}</td><td>{money(line.vatAmount)}</td><td>{money(line.unitPriceIncl)}</td></tr>)}</tbody></table></div><p className="grv-total">Discount excl {money(selected.data.discountExcl ?? 0)} - Total excl {money(selected.data.subtotalExcl)} - VAT {money(selected.data.vatAmount)} - Total incl {money(selected.data.totalIncl)}</p></Tile></Layer> : null}
+    </div>
+    <Modal modalHeading={selected.data ? `${selected.data.invoiceNumber} PDF` : "Invoice PDF"} onRequestClose={closePdfPreview} open={Boolean(pdfPreviewUrl)} passiveModal>{pdfPreviewUrl ? <><iframe className="grv-pdf-preview" src={pdfPreviewUrl} title="Invoice PDF preview" /><div className="document-actions"><Button onClick={() => void downloadPdf()} renderIcon={Download}>Download PDF</Button></div></> : null}</Modal>
+  </div></PageShell>;
+}
+
+function money(value: number) { return value.toFixed(2); }
+function date(value: string) { return new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(value)); }

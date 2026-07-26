@@ -8,6 +8,13 @@ export const PLATFORM_COLLECTIONS = {
 
 export const COMPANY_COLLECTIONS = {
   departments: "departments",
+  customers: "customers",
+  salesOrders: "sales_orders",
+  invoices: "invoices",
+  accountPayments: "account_payments",
+  salesDocumentCounters: "sales_document_counters",
+  grvs: "grvs",
+  grvCounters: "grv_counters",
   futureGrvLines: "grv_lines",
   futureInvoiceLines: "invoice_lines",
   parentItems: "parent_items",

@@ -1,4 +1,4 @@
-import type { UserRole } from "@yabil/domain";
+import type { StockPermission, UserRole } from "@yabil/domain";
 
 export type PlatformUserStatus = "active" | "inactive";
 
@@ -43,5 +43,6 @@ export interface PlatformSessionRecord {
 export interface PlatformCompanyMembershipView {
   companyId: string;
   companyName: string;
+  permissions?: StockPermission[];
   role: UserRole;
 }

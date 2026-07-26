@@ -9,7 +9,7 @@ import { MongoTenantProvider } from "./adapters/mongodb/mongo-tenant-provider.js
 import { type ApiRuntimeConfig } from "./config.js";
 import { type PlatformRepositoryBundle } from "./platform-repositories.js";
 import { seedDemoAuthData } from "./seed-demo-auth-data.js";
-import { seedDemoStockData } from "./seed-demo-data.js";
+import { seedPilotStockData } from "./seed-pilot-stock-data.js";
 
 export interface RepositoryRuntime {
   close(): Promise<void>;
@@ -39,23 +39,8 @@ export async function createRepositoryRuntime(
       const seededAuth = await seedDemoAuthData(platformRepositories, config);
       const [primaryCompany, tradeCompany] = seededAuth.companies;
 
-      await seedDemoStockData(stockRepositories, primaryCompany!.id);
-      await seedDemoStockData(stockRepositories, tradeCompany!.id, {
-        barcode: "600100000020",
-        description: "Cola Original 24x100ml",
-        openingBalanceQuantity: 8,
-        packLabel: "24x100ml",
-        pricesIncl: {
-          p1: 24,
-          p2: 25,
-          p3: 26,
-          p4: 27,
-          p5: 28
-        },
-        stockCode: "COLA-ORG-24X100",
-        supplierReference: "SUP-002",
-        variantValue: "Original"
-      });
+      await seedPilotStockData(stockRepositories, primaryCompany!.id, "primary");
+      await seedPilotStockData(stockRepositories, tradeCompany!.id, "trade");
     }
 
     return {
@@ -75,23 +60,8 @@ export async function createRepositoryRuntime(
     const seededAuth = await seedDemoAuthData(platformRepositories, config);
     const [primaryCompany, tradeCompany] = seededAuth.companies;
 
-    await seedDemoStockData(stockRepositories, primaryCompany!.id);
-    await seedDemoStockData(stockRepositories, tradeCompany!.id, {
-      barcode: "600100000020",
-      description: "Cola Original 24x100ml",
-      openingBalanceQuantity: 8,
-      packLabel: "24x100ml",
-      pricesIncl: {
-        p1: 24,
-        p2: 25,
-        p3: 26,
-        p4: 27,
-        p5: 28
-      },
-      stockCode: "COLA-ORG-24X100",
-      supplierReference: "SUP-002",
-      variantValue: "Original"
-    });
+    await seedPilotStockData(stockRepositories, primaryCompany!.id, "primary");
+    await seedPilotStockData(stockRepositories, tradeCompany!.id, "trade");
   }
 
   return {

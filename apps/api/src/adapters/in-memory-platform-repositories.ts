@@ -21,6 +21,9 @@ export function createInMemoryPlatformRepositoryBundle(): PlatformRepositoryBund
 
   return {
     companies: {
+      async count() {
+        return companies.size;
+      },
       async getById(companyId: string) {
         return companies.get(companyId) ?? null;
       },
@@ -136,6 +139,9 @@ export function createInMemoryPlatformRepositoryBundle(): PlatformRepositoryBund
       }
     },
     users: {
+      async count() {
+        return users.size;
+      },
       async getById(userId: string) {
         return users.get(userId) ?? null;
       },

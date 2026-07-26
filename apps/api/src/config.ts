@@ -9,6 +9,8 @@ export interface ApiRuntimeConfig {
   defaultCompanyName: string;
   demoAdminPassword: string;
   demoAdminUsername: string;
+  demoStockManagerPassword: string;
+  demoStockManagerUsername: string;
   demoStandardPassword: string;
   demoStandardUsername: string;
   mongodbPlatformDatabaseName: string;
@@ -38,6 +40,10 @@ export function readApiRuntimeConfig(env: NodeJS.ProcessEnv = process.env): ApiR
       normalizeEnvValue(env.YABIL_DEMO_ADMIN_PASSWORD) ?? "Admin123!",
     demoAdminUsername:
       normalizeEnvValue(env.YABIL_DEMO_ADMIN_USERNAME) ?? "admin",
+    demoStockManagerPassword:
+      normalizeEnvValue(env.YABIL_DEMO_STOCK_MANAGER_PASSWORD) ?? "Manager123!",
+    demoStockManagerUsername:
+      normalizeEnvValue(env.YABIL_DEMO_STOCK_MANAGER_USERNAME) ?? "stockmanager",
     demoStandardPassword:
       normalizeEnvValue(env.YABIL_DEMO_STANDARD_PASSWORD) ?? "Viewer123!",
     demoStandardUsername:
@@ -46,7 +52,7 @@ export function readApiRuntimeConfig(env: NodeJS.ProcessEnv = process.env): ApiR
       normalizeEnvValue(env.MONGODB_PLATFORM_DB_NAME) ?? "yabil_platform",
     mongodbUri: normalizeEnvValue(env.MONGODB_URI) ?? null,
     port: Number(env.PORT ?? 3000),
-    seedDemoData: normalizeEnvValue(env.YABIL_SEED_DEMO_DATA) !== "false"
+    seedDemoData: normalizeEnvValue(env.YABIL_SEED_DEMO_DATA) === "true"
   };
 }
 

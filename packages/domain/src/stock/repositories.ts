@@ -1,9 +1,10 @@
 import type {
   CreateDepartmentInput,
+  AccountPayment,
   CreateParentItemInput,
   CreateStockSkuInput,
   Department,
-  OpeningBalanceEntry,
+  StockTransaction,
   ParentItem,
   StockHistorySummary,
   StockMasterFilters,
@@ -12,6 +13,14 @@ import type {
   UpdateParentItemInput,
   UpdateStockSkuInput
 } from "./types.js";
+import type {
+  CreateSupplierInput,
+  GrvDocument,
+  GrvFilters,
+  Supplier,
+  UpdateSupplierInput
+} from "./types.js";
+import type { Customer, CreateCustomerInput, InvoiceDocument, SalesDocumentFilters, SalesOrderDocument, UpdateCustomerInput } from "./types.js";
 
 export interface DepartmentRepository {
   create(companyId: string, input: CreateDepartmentInput): Promise<Department>;
@@ -41,12 +50,59 @@ export interface StockSkuRepository {
 }
 
 export interface StockTransactionRepository {
-  createOpeningBalance(
+  create(
     companyId: string,
-    entry: Omit<OpeningBalanceEntry, "id">
-  ): Promise<OpeningBalanceEntry>;
-  listForSku(companyId: string, skuId: string): Promise<OpeningBalanceEntry[]>;
+    entry: Omit<StockTransaction, "id">
+  ): Promise<StockTransaction>;
+  listForSku(companyId: string, skuId: string): Promise<StockTransaction[]>;
+  listForReference?(companyId: string, referenceId: string): Promise<StockTransaction[]>;
+  reverseForReference?(companyId: string, referenceId: string): Promise<void>;
 }
+
+export interface SupplierRepository {
+  create(companyId: string, input: CreateSupplierInput): Promise<Supplier>;
+  getById(companyId: string, supplierId: string): Promise<Supplier | null>;
+  isCodeTaken(companyId: string, code: string, excludeSupplierId?: string): Promise<boolean>;
+  list(companyId: string): Promise<Supplier[]>;
+  update(companyId: string, supplierId: string, input: UpdateSupplierInput): Promise<Supplier | null>;
+}
+
+export interface GrvRepository {
+  create(companyId: string, document: Omit<GrvDocument, "id">): Promise<GrvDocument>;
+  getById(companyId: string, grvId: string): Promise<GrvDocument | null>;
+  list(companyId: string, filters: GrvFilters): Promise<GrvDocument[]>;
+  nextNumber(companyId: string): Promise<string>;
+  update(companyId: string, grvId: string, document: GrvDocument): Promise<GrvDocument | null>;
+}
+
+export interface CustomerRepository {
+  create(companyId: string, input: CreateCustomerInput): Promise<Customer>;
+  getById(companyId: string, customerId: string): Promise<Customer | null>;
+  isCodeTaken(companyId: string, code: string, excludeCustomerId?: string): Promise<boolean>;
+  isNameTaken(companyId: string, name: string, excludeCustomerId?: string): Promise<boolean>;
+  list(companyId: string): Promise<Customer[]>;
+  update(companyId: string, customerId: string, input: UpdateCustomerInput): Promise<Customer | null>;
+}
+export interface SalesOrderRepository {
+  create(companyId: string, document: Omit<SalesOrderDocument, "id">): Promise<SalesOrderDocument>;
+  delete(companyId: string, salesOrderId: string): Promise<void>;
+  getById(companyId: string, salesOrderId: string): Promise<SalesOrderDocument | null>;
+  list(companyId: string, filters: SalesDocumentFilters): Promise<SalesOrderDocument[]>;
+  update(companyId: string, salesOrderId: string, document: SalesOrderDocument): Promise<SalesOrderDocument | null>;
+}
+export interface InvoiceRepository {
+  create(companyId: string, document: Omit<InvoiceDocument, "id">): Promise<InvoiceDocument>;
+  delete(companyId: string, invoiceId: string): Promise<void>;
+  getById(companyId: string, invoiceId: string): Promise<InvoiceDocument | null>;
+  list(companyId: string, filters: SalesDocumentFilters): Promise<InvoiceDocument[]>;
+}
+export interface AccountPaymentRepository {
+  create(companyId: string, payment: Omit<AccountPayment, "id">): Promise<AccountPayment>;
+  getById(companyId: string, paymentId: string): Promise<AccountPayment | null>;
+  listForParty(companyId: string, partyType: "customer" | "supplier", partyId: string): Promise<AccountPayment[]>;
+  void(companyId: string, paymentId: string, input: Pick<AccountPayment, "voidedAt" | "voidedByUserId" | "voidReason">): Promise<AccountPayment | null>;
+}
+export interface SalesDocumentNumberRepository { nextNumber(companyId: string, prefix: "SO" | "INV"): Promise<string>; }
 
 export interface StockReadModelRepository {
   buildStockMasterRows(
@@ -62,4 +118,11 @@ export interface StockRepositoryBundle {
   stockReadModels: StockReadModelRepository;
   stockSkus: StockSkuRepository;
   stockTransactions: StockTransactionRepository;
+  suppliers: SupplierRepository;
+  grvs: GrvRepository;
+  customers: CustomerRepository;
+  salesOrders: SalesOrderRepository;
+  invoices: InvoiceRepository;
+  accountPayments: AccountPaymentRepository;
+  salesDocumentNumbers: SalesDocumentNumberRepository;
 }

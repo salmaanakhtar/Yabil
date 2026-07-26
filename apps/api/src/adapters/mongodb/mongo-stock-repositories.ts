@@ -8,16 +8,24 @@ import type {
   CreateDepartmentInput,
   CreateParentItemInput,
   CreateStockSkuInput,
+  AccountPayment,
   Department,
-  OpeningBalanceEntry,
+  GrvDocument,
+  GrvFilters,
   ParentItem,
   StockHistorySummary,
   StockMasterFilters,
   StockMasterRow,
   StockSku,
+  StockTransaction,
+  Supplier,
+  CreateSupplierInput,
+  UpdateSupplierInput,
   UpdateParentItemInput,
   UpdateStockSkuInput
 } from "@yabil/domain";
+import type { Customer, CreateCustomerInput, InvoiceDocument, SalesDocumentFilters, SalesOrderDocument, UpdateCustomerInput } from "@yabil/domain";
+import { deriveOpeningBalanceExcl } from "@yabil/domain";
 import { type Collection, type Db } from "mongodb";
 
 import { MongoTenantProvider } from "./mongo-tenant-provider.js";
@@ -25,7 +33,13 @@ import { MongoTenantProvider } from "./mongo-tenant-provider.js";
 type DepartmentDocument = Department & { _id: string };
 type ParentItemDocument = ParentItem & { _id: string };
 type StockSkuDocument = StockSku & { _id: string };
-type OpeningBalanceDocument = OpeningBalanceEntry & { _id: string };
+type StockTransactionDocument = StockTransaction & { _id: string };
+type SupplierDocument = Supplier & { _id: string };
+type GrvDocumentRecord = GrvDocument & { _id: string };
+type CustomerDocument = Customer & { _id: string };
+type SalesOrderDocumentRecord = SalesOrderDocument & { _id: string };
+type InvoiceDocumentRecord = InvoiceDocument & { _id: string };
+type AccountPaymentDocument = AccountPayment & { _id: string };
 type WithoutMongoId<T extends { _id: string }> = Omit<T, "_id">;
 
 export function createMongoStockRepositoryBundle(
@@ -52,21 +66,44 @@ export function createMongoStockRepositoryBundle(
 
   async function getStockTransactions(
     companyId: string
-  ): Promise<Collection<OpeningBalanceDocument>> {
+  ): Promise<Collection<StockTransactionDocument>> {
     const db = await getDb(companyId);
-    return db.collection<OpeningBalanceDocument>(COMPANY_COLLECTIONS.stockTransactions);
+    return db.collection<StockTransactionDocument>(COMPANY_COLLECTIONS.stockTransactions);
   }
 
+  async function getSuppliers(companyId: string): Promise<Collection<SupplierDocument>> {
+    const db = await getDb(companyId);
+    return db.collection<SupplierDocument>(COMPANY_COLLECTIONS.suppliers);
+  }
+
+  async function getGrvs(companyId: string): Promise<Collection<GrvDocumentRecord>> {
+    const db = await getDb(companyId);
+    return db.collection<GrvDocumentRecord>(COMPANY_COLLECTIONS.grvs);
+  }
+  async function getCustomers(companyId: string): Promise<Collection<CustomerDocument>> { const db = await getDb(companyId); return db.collection<CustomerDocument>(COMPANY_COLLECTIONS.customers); }
+  async function getSalesOrders(companyId: string): Promise<Collection<SalesOrderDocumentRecord>> { const db = await getDb(companyId); return db.collection<SalesOrderDocumentRecord>(COMPANY_COLLECTIONS.salesOrders); }
+  async function getInvoices(companyId: string): Promise<Collection<InvoiceDocumentRecord>> { const db = await getDb(companyId); return db.collection<InvoiceDocumentRecord>(COMPANY_COLLECTIONS.invoices); }
+  async function getAccountPayments(companyId: string): Promise<Collection<AccountPaymentDocument>> { const db = await getDb(companyId); return db.collection<AccountPaymentDocument>(COMPANY_COLLECTIONS.accountPayments); }
+
   async function ensureIndexes(companyId: string): Promise<void> {
-    const [departmentCollection, stockSkuCollection] = await Promise.all([
+    const [departmentCollection, stockSkuCollection, supplierCollection, grvCollection, customerCollection, salesOrderCollection, invoiceCollection, paymentCollection] = await Promise.all([
       getDepartments(companyId),
-      getStockSkus(companyId)
+      getStockSkus(companyId),
+      getSuppliers(companyId),
+      getGrvs(companyId), getCustomers(companyId), getSalesOrders(companyId), getInvoices(companyId), getAccountPayments(companyId)
     ]);
 
     await Promise.all([
       departmentCollection.createIndex({ code: 1 }, { unique: true }),
       stockSkuCollection.createIndex({ barcode: 1 }, { unique: true }),
-      stockSkuCollection.createIndex({ stockCode: 1 }, { unique: true })
+      stockSkuCollection.createIndex({ stockCode: 1 }, { unique: true }),
+      supplierCollection.createIndex({ code: 1 }, { unique: true }),
+      grvCollection.createIndex({ grvNumber: 1 }, { unique: true }),
+      customerCollection.createIndex({ code: 1 }, { unique: true }),
+      customerCollection.createIndex({ name: 1 }, { unique: true }),
+      salesOrderCollection.createIndex({ salesOrderNumber: 1 }, { unique: true }),
+      invoiceCollection.createIndex({ invoiceNumber: 1 }, { unique: true }),
+      paymentCollection.createIndex({ partyType: 1, partyId: 1, occurredAt: -1 })
     ]);
   }
 
@@ -224,19 +261,40 @@ export function createMongoStockRepositoryBundle(
     },
     stockReadModels: {
       async buildHistorySummary(companyId: string, skuId: string): Promise<StockHistorySummary | null> {
-        const collection = await getStockSkus(companyId);
-        const sku = await collection.findOne({ _id: skuId });
+        const [skuCollection, transactionCollection] = await Promise.all([
+          getStockSkus(companyId),
+          getStockTransactions(companyId)
+        ]);
+        const sku = await skuCollection.findOne({ _id: skuId });
 
         if (!sku) {
           return null;
         }
 
+        const transactions = await transactionCollection
+          .find({ skuId })
+          .sort({ occurredAt: 1 })
+          .toArray();
+        const purchaseDates = transactions
+          .filter((entry) => entry.type === "grv_receipt")
+          .map((entry) => entry.occurredAt);
+        const soldDates = transactions
+          .filter((entry) => entry.type === "invoice_issue")
+          .map((entry) => entry.occurredAt);
+        const currentOnHand = transactions.reduce((total, entry) => {
+          if (entry.type === "invoice_issue") {
+            return total - entry.quantity;
+          }
+
+          return total + entry.quantity;
+        }, 0);
+
         return {
-          currentOnHand: sku.quantityOnHand,
-          firstPurchasedAt: sku.firstPurchasedAt,
-          firstSoldAt: sku.firstSoldAt,
-          lastPurchasedAt: sku.lastPurchasedAt,
-          lastSoldAt: sku.lastSoldAt
+          currentOnHand,
+          firstPurchasedAt: purchaseDates[0] ?? null,
+          firstSoldAt: soldDates[0] ?? null,
+          lastPurchasedAt: purchaseDates[purchaseDates.length - 1] ?? null,
+          lastSoldAt: soldDates[soldDates.length - 1] ?? null
         };
       },
       async buildStockMasterRows(companyId: string, filters: StockMasterFilters) {
@@ -264,6 +322,7 @@ export function createMongoStockRepositoryBundle(
           packaging: input.packaging,
           parentItemId: input.parentItemId,
           prices: buildPriceBookFromInclusivePrices(input.pricesIncl),
+          priceBaseline: buildPriceBookFromInclusivePrices(input.pricesIncl),
           baseUnitQuantity: 0,
           quantityOnHand: 0,
           status: "active",
@@ -341,25 +400,162 @@ export function createMongoStockRepositoryBundle(
       }
     },
     stockTransactions: {
-      async createOpeningBalance(companyId: string, entry: Omit<OpeningBalanceEntry, "id">) {
+      async create(companyId: string, entry: Omit<StockTransaction, "id">) {
         const collection = await getStockTransactions(companyId);
         const id = crypto.randomUUID();
-        const next: OpeningBalanceDocument = {
+        const next: StockTransactionDocument = {
           ...entry,
           _id: id,
           id
         };
 
         await collection.insertOne(next);
-        return stripId(next) as OpeningBalanceEntry;
+        return stripId(next) as StockTransaction;
       },
       async listForSku(companyId: string, skuId: string) {
         const collection = await getStockTransactions(companyId);
         const entries = await collection.find({ skuId }).sort({ occurredAt: 1 }).toArray();
-        return entries.map((entry) => stripId(entry) as OpeningBalanceEntry);
+        return entries.map((entry) => stripId(entry) as StockTransaction);
+      },
+      async listForReference(companyId: string, referenceId: string) {
+        const collection = await getStockTransactions(companyId);
+        const entries = await collection.find({ referenceId }).sort({ occurredAt: 1 }).toArray();
+        return entries.map((entry) => stripId(entry) as StockTransaction);
+      },
+      async reverseForReference(companyId: string, referenceId: string) {
+        const collection = await getStockTransactions(companyId);
+        await collection.updateMany({ referenceId, status: { $ne: "reversed" } }, { $set: { status: "reversed" } });
       }
+    },
+    suppliers: {
+      async create(companyId: string, input: CreateSupplierInput) {
+        await ensureIndexes(companyId);
+        const collection = await getSuppliers(companyId);
+        const now = new Date().toISOString();
+        const id = crypto.randomUUID();
+        const supplier: SupplierDocument = { _id: id, ...emptySupplierProfile(input, now), companyId, createdAt: now, id, updatedAt: now };
+        await collection.insertOne(supplier);
+        return stripId(supplier) as Supplier;
+      },
+      async getById(companyId: string, supplierId: string) {
+        const collection = await getSuppliers(companyId);
+        const supplier = await collection.findOne({ _id: supplierId });
+        return supplier ? (stripId(supplier) as Supplier) : null;
+      },
+      async isCodeTaken(companyId: string, code: string, excludeSupplierId?: string) {
+        const collection = await getSuppliers(companyId);
+        return (await collection.findOne({ code, ...(excludeSupplierId ? { _id: { $ne: excludeSupplierId } } : {}) })) !== null;
+      },
+      async list(companyId: string) {
+        const collection = await getSuppliers(companyId);
+        return (await collection.find({}).sort({ name: 1 }).toArray()).map((supplier) => stripId(supplier) as Supplier);
+      },
+      async update(companyId: string, supplierId: string, input: UpdateSupplierInput) {
+        const collection = await getSuppliers(companyId);
+        const result = await collection.findOneAndUpdate(
+          { _id: supplierId },
+          { $set: { ...input, updatedAt: new Date().toISOString() } },
+          { returnDocument: "after" }
+        );
+        return result ? (stripId(result) as Supplier) : null;
+      }
+    },
+    grvs: {
+      async create(companyId: string, document: Omit<GrvDocument, "id">) {
+        await ensureIndexes(companyId);
+        const collection = await getGrvs(companyId);
+        const id = crypto.randomUUID();
+        const grv: GrvDocumentRecord = { _id: id, ...document, id };
+        await collection.insertOne(grv);
+        return stripId(grv) as GrvDocument;
+      },
+      async getById(companyId: string, grvId: string) {
+        const collection = await getGrvs(companyId);
+        const grv = await collection.findOne({ _id: grvId });
+        return grv ? (stripId(grv) as GrvDocument) : null;
+      },
+      async list(companyId: string, filters: GrvFilters) {
+        const collection = await getGrvs(companyId);
+        const grvs = await collection.find({}).sort({ receivedAt: -1 }).toArray();
+        return grvs.filter((grv) => {
+          if (filters.status && filters.status !== "all" && grv.status !== filters.status) return false;
+          if (filters.supplierId && grv.supplierId !== filters.supplierId) return false;
+          if (filters.search) {
+            const search = filters.search.toLowerCase();
+            return [grv.grvNumber, grv.supplierName, grv.supplierReference].some((value) => value.toLowerCase().includes(search));
+          }
+          return true;
+        }).map((grv) => stripId(grv) as GrvDocument);
+      },
+      async nextNumber(companyId: string) {
+        const db = await getDb(companyId);
+        const counter = await db.collection<{ _id: string; sequence: number }>(COMPANY_COLLECTIONS.grvCounters).findOneAndUpdate(
+          { _id: "grv" },
+          { $inc: { sequence: 1 } },
+          { returnDocument: "after", upsert: true }
+        );
+        return `GRV-${String(counter?.sequence ?? 1).padStart(6, "0")}`;
+      },
+      async update(companyId: string, grvId: string, document: GrvDocument) {
+        const collection = await getGrvs(companyId);
+        await collection.replaceOne({ _id: grvId }, withMongoId(document));
+        return document;
+      }
+    },
+    customers: {
+      async create(companyId: string, input: CreateCustomerInput) {
+        await ensureIndexes(companyId); const collection = await getCustomers(companyId); const now = new Date().toISOString(); const id = crypto.randomUUID();
+        const customer: CustomerDocument = { _id: id, ...emptyCustomerProfile(input, now), companyId, createdAt: now, id, status: "active", updatedAt: now };
+        await collection.insertOne(customer); return stripId(customer) as Customer;
+      },
+      async getById(companyId: string, customerId: string) { const item = await (await getCustomers(companyId)).findOne({ _id: customerId }); return item ? stripId(item) as Customer : null; },
+      async isCodeTaken(companyId: string, code: string, excludeCustomerId?: string) { return (await (await getCustomers(companyId)).findOne({ code, ...(excludeCustomerId ? { _id: { $ne: excludeCustomerId } } : {}) })) !== null; },
+      async isNameTaken(companyId: string, name: string, excludeCustomerId?: string) { return (await (await getCustomers(companyId)).findOne({ name, ...(excludeCustomerId ? { _id: { $ne: excludeCustomerId } } : {}) })) !== null; },
+      async list(companyId: string) { return (await (await getCustomers(companyId)).find({}).sort({ name: 1 }).toArray()).map((item) => stripId(item) as Customer); },
+      async update(companyId: string, customerId: string, input: UpdateCustomerInput | Pick<Customer, "outstandingBalance" | "outstandingBalanceExcl">) { const result = await (await getCustomers(companyId)).findOneAndUpdate({ _id: customerId }, { $set: { ...input, updatedAt: new Date().toISOString() } }, { returnDocument: "after" }); return result ? stripId(result) as Customer : null; }
+    },
+    salesOrders: {
+      async create(companyId: string, document: Omit<SalesOrderDocument, "id">) { await ensureIndexes(companyId); const collection = await getSalesOrders(companyId); const id = crypto.randomUUID(); const item: SalesOrderDocumentRecord = { _id: id, ...document, id }; await collection.insertOne(item); return stripId(item) as SalesOrderDocument; },
+      async delete(companyId: string, salesOrderId: string) { await (await getSalesOrders(companyId)).deleteOne({ _id: salesOrderId }); },
+      async getById(companyId: string, salesOrderId: string) { const item = await (await getSalesOrders(companyId)).findOne({ _id: salesOrderId }); return item ? stripId(item) as SalesOrderDocument : null; },
+      async list(companyId: string, filters: SalesDocumentFilters) { const items = await (await getSalesOrders(companyId)).find({}).sort({ orderDate: -1 }).toArray(); return filterDocuments(items.map((item) => stripId(item) as SalesOrderDocument), filters, "salesOrderNumber"); },
+      async update(companyId: string, salesOrderId: string, document: SalesOrderDocument) { await (await getSalesOrders(companyId)).replaceOne({ _id: salesOrderId }, withMongoId(document)); return document; }
+    },
+    invoices: {
+      async create(companyId: string, document: Omit<InvoiceDocument, "id">) { await ensureIndexes(companyId); const collection = await getInvoices(companyId); const id = crypto.randomUUID(); const item: InvoiceDocumentRecord = { _id: id, ...document, id }; await collection.insertOne(item); return stripId(item) as InvoiceDocument; },
+      async delete(companyId: string, invoiceId: string) { await (await getInvoices(companyId)).deleteOne({ _id: invoiceId }); },
+      async getById(companyId: string, invoiceId: string) { const item = await (await getInvoices(companyId)).findOne({ _id: invoiceId }); return item ? stripId(item) as InvoiceDocument : null; },
+      async list(companyId: string, filters: SalesDocumentFilters) { const items = await (await getInvoices(companyId)).find({}).sort({ issuedAt: -1 }).toArray(); return filterDocuments(items.map((item) => stripId(item) as InvoiceDocument), filters, "invoiceNumber"); }
+    },
+    accountPayments: {
+      async create(companyId: string, payment: Omit<AccountPayment, "id">) { await ensureIndexes(companyId); const id = crypto.randomUUID(); const item: AccountPaymentDocument = { _id: id, ...payment, id }; await (await getAccountPayments(companyId)).insertOne(item); return stripId(item) as AccountPayment; },
+      async getById(companyId: string, paymentId: string) { const item = await (await getAccountPayments(companyId)).findOne({ _id: paymentId }); return item ? stripId(item) as AccountPayment : null; },
+      async listForParty(companyId: string, partyType: "customer" | "supplier", partyId: string) { return (await (await getAccountPayments(companyId)).find({ partyId, partyType }).sort({ occurredAt: -1 }).toArray()).map((item) => stripId(item) as AccountPayment); },
+      async void(companyId: string, paymentId: string, input: Pick<AccountPayment, "voidedAt" | "voidedByUserId" | "voidReason">) { const result = await (await getAccountPayments(companyId)).findOneAndUpdate({ _id: paymentId }, { $set: { ...input, status: "voided" } }, { returnDocument: "after" }); return result ? stripId(result) as AccountPayment : null; }
+    },
+    salesDocumentNumbers: {
+      async nextNumber(companyId: string, prefix: "SO" | "INV") { const db = await getDb(companyId); const counter = await db.collection<{ _id: string; sequence: number }>(COMPANY_COLLECTIONS.salesDocumentCounters).findOneAndUpdate({ _id: "sales" }, { $inc: { sequence: 1 } }, { returnDocument: "after", upsert: true }); return `${prefix}-${String(counter?.sequence ?? 1).padStart(6, "0")}`; }
     }
   };
+}
+
+function emptySupplierProfile(input: CreateSupplierInput, now: string): Omit<Supplier, "companyId" | "createdAt" | "id" | "updatedAt"> {
+  const openingBalance = input.openingBalance ?? 0;
+  return { billingAddress: input.billingAddress ?? null, code: input.code, contactName: input.contactName ?? null, email: input.email ?? null, name: input.name, note: input.note ?? null, openingBalance, openingBalanceAt: input.openingBalanceAt ?? now, openingBalanceExcl: deriveOpeningBalanceExcl(openingBalance), outstandingBalance: openingBalance, outstandingBalanceExcl: deriveOpeningBalanceExcl(openingBalance), phone: input.phone ?? null, physicalAddress: input.physicalAddress ?? null, remittanceAddress: input.remittanceAddress ?? null, status: "active", tradingName: input.tradingName ?? null, vatNumber: input.vatNumber ?? null };
+}
+
+function emptyCustomerProfile(input: CreateCustomerInput, now: string): Omit<Customer, "companyId" | "createdAt" | "id" | "updatedAt" | "status"> {
+  const openingBalance = input.openingBalance ?? 0;
+  return { billingAddress: input.billingAddress ?? null, code: input.code, contactName: input.contactName ?? null, defaultPriceTier: input.defaultPriceTier, deliveryAddress: input.deliveryAddress ?? null, email: input.email ?? null, name: input.name, note: input.note ?? null, openingBalance, openingBalanceAt: input.openingBalanceAt ?? now, openingBalanceExcl: deriveOpeningBalanceExcl(openingBalance), outstandingBalance: openingBalance, outstandingBalanceExcl: deriveOpeningBalanceExcl(openingBalance), phone: input.phone ?? null, physicalAddress: input.physicalAddress ?? null, remittanceAddress: input.remittanceAddress ?? null, terms: input.terms ?? null, tradingName: input.tradingName ?? null, vatNumber: input.vatNumber ?? null };
+}
+
+function filterDocuments<T extends { customerId: string; customerName: string; customerReference: string; orderDate: string }>(documents: T[], filters: SalesDocumentFilters, numberKey: keyof T): T[] {
+  return documents.filter((document) => {
+    if (filters.customerId && document.customerId !== filters.customerId) return false;
+    if (!filters.search) return true;
+    const search = filters.search.toLowerCase();
+    return [String(document[numberKey]), document.customerName, document.customerReference].some((value) => value.toLowerCase().includes(search));
+  });
 }
 
 function stripId<T extends { _id: string }>(document: T): WithoutMongoId<T> {

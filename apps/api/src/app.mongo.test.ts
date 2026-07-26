@@ -3,9 +3,12 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { MongoClient } from "mongodb";
 import { MongoMemoryServer } from "mongodb-memory-server";
 
+import { createInMemoryPlatformRepositoryBundle } from "./adapters/in-memory-platform-repositories.js";
 import { buildServer } from "./app.js";
 import { createMongoStockRepositoryBundle } from "./adapters/mongodb/mongo-stock-repositories.js";
 import { MongoTenantProvider } from "./adapters/mongodb/mongo-tenant-provider.js";
+import { createMongoPlatformRepositoryBundle } from "./adapters/mongodb/mongo-platform-repositories.js";
+import { PlatformSetupService } from "./platform-setup-service.js";
 import { createTestAuthService } from "./test-auth-service.js";
 
 describe("stock API with Mongo repositories", () => {
@@ -18,7 +21,8 @@ describe("stock API with Mongo repositories", () => {
     allowLegacyContextHeaders: true,
     allowedOrigins: [],
     authService: createTestAuthService(),
-    repositories
+    repositories,
+    setupService: new PlatformSetupService(createInMemoryPlatformRepositoryBundle())
   });
 
   beforeAll(async () => {
@@ -48,7 +52,10 @@ describe("stock API with Mongo repositories", () => {
       allowLegacyContextHeaders: true,
       allowedOrigins: [],
       authService: createTestAuthService(),
-      repositories
+      repositories,
+      setupService: new PlatformSetupService(
+        createMongoPlatformRepositoryBundle(client.db("yabil_platform_test"))
+      )
     });
 
     await client.db("yabil_company_test").dropDatabase();
@@ -153,5 +160,61 @@ describe("stock API with Mongo repositories", () => {
 
     expect(inactiveRowsResponse.statusCode).toBe(200);
     expect(inactiveRowsResponse.json()).toHaveLength(1);
+  });
+
+  it("derives purchase and sold summary fields through the Mongo-backed API", async () => {
+    const listResponse = await server.inject({
+      headers: {
+        "x-company-id": "company-mongo",
+        "x-user-role": "admin"
+      },
+      method: "GET",
+      url: "/api/v1/stock-skus?status=active&sortBy=stockCode"
+    });
+
+    const rows = listResponse.json();
+
+    const grvResponse = await server.inject({
+      headers: {
+        "x-company-id": "company-mongo",
+        "x-user-role": "admin"
+      },
+      method: "POST",
+      payload: {
+        occurredAt: "2026-06-30T08:00:00.000Z",
+        quantity: 2,
+        referenceId: "grv-mongo-1",
+        referenceNumber: "GRV-MONGO-1",
+        unitCost: 19
+      },
+      url: `/api/v1/stock-skus/${rows[0].skuId}/grv-receipt`
+    });
+
+    expect(grvResponse.statusCode).toBe(200);
+    expect(grvResponse.json().currentOnHand).toBe(9);
+
+    const invoiceResponse = await server.inject({
+      headers: {
+        "x-company-id": "company-mongo",
+        "x-user-role": "admin"
+      },
+      method: "POST",
+      payload: {
+        occurredAt: "2026-07-01T08:00:00.000Z",
+        quantity: 3,
+        referenceId: "inv-mongo-1",
+        referenceNumber: "INV-MONGO-1"
+      },
+      url: `/api/v1/stock-skus/${rows[0].skuId}/invoice-issue`
+    });
+
+    expect(invoiceResponse.statusCode).toBe(200);
+    expect(invoiceResponse.json()).toMatchObject({
+      currentOnHand: 6,
+      firstPurchasedAt: "2026-06-30T08:00:00.000Z",
+      firstSoldAt: "2026-07-01T08:00:00.000Z",
+      lastPurchasedAt: "2026-06-30T08:00:00.000Z",
+      lastSoldAt: "2026-07-01T08:00:00.000Z"
+    });
   });
 });

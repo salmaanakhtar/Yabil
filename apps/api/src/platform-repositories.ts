@@ -9,6 +9,7 @@ import type {
 } from "./platform-types.js";
 
 export interface PlatformUserRepository {
+  count(): Promise<number>;
   getById(userId: string): Promise<PlatformUserRecord | null>;
   getByUsername(username: string): Promise<PlatformUserRecord | null>;
   upsert(input: {
@@ -21,6 +22,7 @@ export interface PlatformUserRepository {
 }
 
 export interface PlatformCompanyRepository {
+  count(): Promise<number>;
   getById(companyId: string): Promise<PlatformCompanyRecord | null>;
   listForUser(userId: string): Promise<PlatformCompanyMembershipView[]>;
   upsert(input: {

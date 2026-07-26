@@ -55,7 +55,7 @@ async function sendRequest<TOutput>(
 
   const response = await fetch(`${appConfig.apiBaseUrl}${path}`, {
     ...init,
-    headers: buildHeaders(init.headers, options.requireAuth ? stored?.accessToken ?? null : null)
+    headers: buildHeaders(init, options.requireAuth ? stored?.accessToken ?? null : null)
   });
 
   if (response.status === 401 && options.requireAuth && options.allowRefresh) {
@@ -64,7 +64,7 @@ async function sendRequest<TOutput>(
     if (nextAccessToken) {
       const retryResponse = await fetch(`${appConfig.apiBaseUrl}${path}`, {
         ...init,
-        headers: buildHeaders(init.headers, nextAccessToken)
+        headers: buildHeaders(init, nextAccessToken)
       });
 
       return parseResponse(retryResponse, schema);
@@ -74,10 +74,10 @@ async function sendRequest<TOutput>(
   return parseResponse(response, schema);
 }
 
-function buildHeaders(headers: HeadersInit | undefined, accessToken: string | null) {
-  const nextHeaders = new Headers(headers);
+function buildHeaders(init: RequestInit, accessToken: string | null) {
+  const nextHeaders = new Headers(init.headers);
 
-  if (!nextHeaders.has("Content-Type")) {
+  if (init.body !== undefined && init.body !== null && !nextHeaders.has("Content-Type")) {
     nextHeaders.set("Content-Type", "application/json");
   }
 
@@ -110,7 +110,7 @@ async function parseResponse<TOutput>(
   return schema.parse(payload);
 }
 
-async function refreshAccessToken(): Promise<string | null> {
+export async function refreshAccessToken(): Promise<string | null> {
   if (refreshPromise) {
     return refreshPromise;
   }

@@ -33,6 +33,10 @@ export function createMongoPlatformRepositoryBundle(platformDb: Db): PlatformRep
 
   return {
     companies: {
+      async count() {
+        await ensureIndexes();
+        return companies.countDocuments();
+      },
       async getById(companyId: string) {
         await ensureIndexes();
         return mapCompany(await companies.findOne({ _id: companyId }));
@@ -196,6 +200,10 @@ export function createMongoPlatformRepositoryBundle(platformDb: Db): PlatformRep
       }
     },
     users: {
+      async count() {
+        await ensureIndexes();
+        return users.countDocuments();
+      },
       async getById(userId: string) {
         await ensureIndexes();
         return mapUser(await users.findOne({ _id: userId }));
