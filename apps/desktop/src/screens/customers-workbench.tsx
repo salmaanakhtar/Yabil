@@ -125,7 +125,7 @@ export function CustomersWorkbenchScreen({ onNavigate }: { onNavigate: (module: 
               </div>
               <div className="document-table-wrapper">
                 <table className="document-table"><thead><tr><th>Code</th><th>Name</th><th>Tier</th><th>Outstanding</th><th>Status</th><th /></tr></thead>
-                  <tbody>{visibleCustomers.map((customer) => <tr className={selectedId === customer.id ? "stock-row--selected" : ""} key={customer.id} onClick={() => setSelectedId(customer.id)}><td>{customer.code}</td><td>{customer.tradingName || customer.name}</td><td>{customer.defaultPriceTier.toUpperCase()}</td><td>{money(customer.outstandingBalance)}</td><td>{customer.status}</td><td>{canManage ? <Button hasIconOnly iconDescription="Edit customer" kind="ghost" onClick={(event) => { event.stopPropagation(); beginEdit(customer); }} renderIcon={Edit} size="sm" /> : null}</td></tr>)}</tbody>
+                  <tbody>{visibleCustomers.map((customer) => <tr className={selectedId === customer.id ? "stock-row--selected" : ""} key={customer.id} onClick={() => setSelectedId((current) => current === customer.id ? null : customer.id)}><td>{customer.code}</td><td>{customer.tradingName || customer.name}</td><td>{customer.defaultPriceTier.toUpperCase()}</td><td>{money(customer.outstandingBalance)}</td><td>{customer.status}</td><td>{canManage ? <Button hasIconOnly iconDescription="Edit customer" kind="ghost" onClick={(event) => { event.stopPropagation(); beginEdit(customer); }} renderIcon={Edit} size="sm" /> : null}</td></tr>)}</tbody>
                 </table>
               </div>
             </Tile>

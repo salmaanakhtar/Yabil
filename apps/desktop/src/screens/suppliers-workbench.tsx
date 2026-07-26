@@ -121,7 +121,7 @@ export function SuppliersWorkbenchScreen({ onNavigate }: { onNavigate: (module: 
               </div>
               <div className="document-table-wrapper">
                 <table className="document-table"><thead><tr><th>Code</th><th>Name</th><th>Outstanding</th><th>Status</th><th /></tr></thead>
-                  <tbody>{visibleSuppliers.map((supplier) => <tr className={selectedId === supplier.id ? "stock-row--selected" : ""} key={supplier.id} onClick={() => setSelectedId(supplier.id)}><td>{supplier.code}</td><td>{supplier.tradingName || supplier.name}</td><td>{money(supplier.outstandingBalance ?? 0)}</td><td>{supplier.status}</td><td>{canManage ? <Button hasIconOnly iconDescription="Edit supplier" kind="ghost" onClick={(event) => { event.stopPropagation(); beginEdit(supplier); }} renderIcon={Edit} size="sm" /> : null}</td></tr>)}</tbody>
+                  <tbody>{visibleSuppliers.map((supplier) => <tr className={selectedId === supplier.id ? "stock-row--selected" : ""} key={supplier.id} onClick={() => setSelectedId((current) => current === supplier.id ? null : supplier.id)}><td>{supplier.code}</td><td>{supplier.tradingName || supplier.name}</td><td>{money(supplier.outstandingBalance ?? 0)}</td><td>{supplier.status}</td><td>{canManage ? <Button hasIconOnly iconDescription="Edit supplier" kind="ghost" onClick={(event) => { event.stopPropagation(); beginEdit(supplier); }} renderIcon={Edit} size="sm" /> : null}</td></tr>)}</tbody>
                 </table>
               </div>
             </Tile>
