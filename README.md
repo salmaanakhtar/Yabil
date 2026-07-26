@@ -33,10 +33,19 @@ packages/
 pnpm install
 pnpm build
 pnpm test
+pnpm test:e2e:headed
 pnpm typecheck
 pnpm dev:api
 pnpm dev:desktop
 ```
+
+`pnpm test:e2e:headed` builds the workspace, starts an isolated seeded local API, and opens the Electron desktop app for Playwright-driven coverage of stock, suppliers/creditors, GRVs, customers/debtors, sales orders, and invoices. It does not use production credentials or data.
+
+## Desktop Launcher
+
+[`scripts/run-yabil-desktop.ps1`](./scripts/run-yabil-desktop.ps1) is the click-to-run desktop launcher. Each launch fast-forwards a clean local `main` checkout from GitHub, restores the lockfile-pinned dependencies, rebuilds the Electron app against the production API, and opens it. A Windows shortcut named `Yabil Desktop` can point to this script so the installed developer checkout always opens the newest published `main` build.
+
+The launcher intentionally stops if the checkout has uncommitted changes; it never overwrites local work.
 
 ## Local Runtime Defaults
 
