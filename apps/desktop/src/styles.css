@@ -201,7 +201,11 @@ a {
 }
 
 .document-panel--detail {
-  overflow: auto;
+  min-height: 0;
+  overflow-x: auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 
 .document-panel--list {
@@ -545,8 +549,12 @@ a {
 }
 
 .document-workspace-layout .account-financials {
+  min-height: 0;
   margin-top: 0;
-  overflow: auto;
+  overflow-x: auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 
 .account-financials h3,
