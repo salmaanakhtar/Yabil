@@ -123,8 +123,7 @@ async function verifySuppliersAndCreditorActivity(page) {
   await page.locator("#supplier-search").fill("E2E-SUP");
   await page.getByRole("cell", { exact: true, name: "E2E Supplier" }).waitFor();
   await page.locator("#supplier-search").fill("");
-  await page.getByRole("cell", { exact: true, name: "E2E Supplier" }).click();
-  await page.locator(".document-workspace-layout--detail-open").waitFor();
+  await verifyDocumentDetailToggle(page, "E2E Supplier", true);
   await page.getByRole("heading", { exact: true, name: "Financials and activity" }).waitFor();
   await verifyDetailPanelScroll(page, ".account-financials");
   await page.locator("#supplier-payment-amount").fill("10");
@@ -150,8 +149,7 @@ async function verifyGrvs(page) {
   await page.locator("#grv-search").fill("E2E-GRV-001");
   await page.getByRole("cell", { exact: true, name: "E2E-GRV-001" }).waitFor();
   await page.locator("#grv-search").fill("");
-  await page.getByRole("cell", { exact: true, name: "E2E-GRV-001" }).click();
-  await page.locator(".document-workspace-layout--detail-open").waitFor();
+  await verifyDocumentDetailToggle(page, "E2E-GRV-001", true);
   await verifyDetailPanelScroll(page, ".document-panel--detail");
   await page.getByRole("button", { exact: true, name: "Preview PDF" }).waitFor();
 }
@@ -169,8 +167,7 @@ async function verifyCustomersAndDebtorActivity(page) {
   await page.locator("#customer-search").fill("E2E-CUST");
   await page.getByRole("cell", { exact: true, name: "E2E Customer" }).waitFor();
   await page.locator("#customer-search").fill("");
-  await page.getByRole("cell", { exact: true, name: "E2E Customer" }).click();
-  await page.locator(".document-workspace-layout--detail-open").waitFor();
+  await verifyDocumentDetailToggle(page, "E2E Customer", true);
   await page.getByRole("heading", { exact: true, name: "Financials and activity" }).waitFor();
   await verifyDetailPanelScroll(page, ".account-financials");
   await page.locator("#customer-payment-amount").fill("15");
@@ -194,8 +191,7 @@ async function verifySalesOrdersAndInvoices(page) {
   await page.locator("#sales-order-search").fill("E2E-SO");
   await page.getByRole("cell", { exact: true, name: "E2E-SO-001" }).waitFor();
   await page.locator("#sales-order-search").fill("");
-  await page.getByRole("cell", { exact: true, name: "E2E-SO-001" }).click();
-  await page.locator(".document-workspace-layout--detail-open").waitFor();
+  await verifyDocumentDetailToggle(page, "E2E-SO-001", true);
   await verifyDetailPanelScroll(page, ".document-panel--detail");
   await page.getByRole("button", { exact: true, name: "Confirm and create Invoice" }).click();
   await page.getByRole("button", { exact: true, name: "Invoices" }).click();
@@ -204,8 +200,7 @@ async function verifySalesOrdersAndInvoices(page) {
   await page.getByText("E2E-SO-001", { exact: true }).waitFor();
   await page.locator("#invoice-search").fill("");
   await page.getByText("E2E-SO-001", { exact: true }).waitFor();
-  await page.getByRole("cell", { exact: true, name: "E2E-SO-001" }).click();
-  await page.locator(".document-workspace-layout--detail-open").waitFor();
+  await verifyDocumentDetailToggle(page, "E2E-SO-001", false);
   await verifyDetailPanelScroll(page, ".document-panel--detail");
   await page.getByRole("button", { exact: true, name: "Preview PDF" }).waitFor();
 }
@@ -222,6 +217,21 @@ async function verifyDetailPanelScroll(page, selector) {
   if (result.scrollHeight > result.clientHeight && result.after <= result.before) {
     throw new Error(`${selector} has overflowing content but cannot be scrolled.`);
   }
+}
+
+async function verifyDocumentDetailToggle(page, cellName, initiallyOpen) {
+  const detail = page.locator(".document-workspace-layout--detail-open");
+  const cell = page.getByRole("cell", { exact: true, name: cellName });
+
+  if (!initiallyOpen) {
+    await cell.click();
+  }
+
+  await detail.waitFor();
+  await cell.click();
+  await detail.waitFor({ state: "hidden" });
+  await cell.click();
+  await detail.waitFor();
 }
 
 async function stopApi(apiProcess) {
