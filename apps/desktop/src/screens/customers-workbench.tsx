@@ -8,6 +8,7 @@ import { useAuth } from "../auth/auth-provider";
 import { AccountFinancials } from "../components/account-financials";
 import { type AppModule, ModuleNavigation } from "../components/module-navigation";
 import { createCustomer, listCustomers, updateCustomer } from "../lib/sales-api";
+import { matchesWorkspaceSearch } from "../lib/workspace-search";
 
 type CustomerForm = {
   billingAddress: string;
@@ -43,7 +44,9 @@ export function CustomersWorkbenchScreen({ onNavigate }: { onNavigate: (module: 
   const [editorOpen, setEditorOpen] = useState(false);
   const [form, setForm] = useState(empty);
   const [notice, setNotice] = useState<string | null>(null);
+  const [searchInput, setSearchInput] = useState("");
   const customers = useQuery({ queryKey: ["customers"], queryFn: listCustomers });
+  const visibleCustomers = (customers.data ?? []).filter((customer) => matchesWorkspaceSearch(searchInput, [customer.code, customer.name, customer.tradingName]));
   const selectedCustomer = (customers.data ?? []).find((customer) => customer.id === selectedId) ?? null;
   const canManage = hasPermission("manage_customers");
 
@@ -117,12 +120,12 @@ export function CustomersWorkbenchScreen({ onNavigate }: { onNavigate: (module: 
           <Layer>
             <Tile className="document-panel document-panel--table">
               <div className="stock-panel__header stock-panel__header--master">
-                <div className="stock-panel__title-group"><h2>Customers</h2><span>{customers.data?.length ?? 0} customers</span></div>
-                {canManage ? <div className="stock-panel__header-actions"><Button onClick={beginNew} renderIcon={Add} size="sm">New customer</Button></div> : null}
+                <div className="stock-panel__title-group"><h2>Customers</h2><span>{visibleCustomers.length} customers</span></div>
+                <div className="stock-panel__header-actions"><TextInput className="workspace-search" hideLabel id="customer-search" labelText="Search customers" onChange={(event) => setSearchInput(event.currentTarget.value)} placeholder="Search code or name" value={searchInput} />{canManage ? <Button onClick={beginNew} renderIcon={Add} size="sm">New customer</Button> : null}</div>
               </div>
               <div className="document-table-wrapper">
                 <table className="document-table"><thead><tr><th>Code</th><th>Name</th><th>Tier</th><th>Outstanding</th><th>Status</th><th /></tr></thead>
-                  <tbody>{(customers.data ?? []).map((customer) => <tr className={selectedId === customer.id ? "stock-row--selected" : ""} key={customer.id} onClick={() => setSelectedId(customer.id)}><td>{customer.code}</td><td>{customer.tradingName || customer.name}</td><td>{customer.defaultPriceTier.toUpperCase()}</td><td>{money(customer.outstandingBalance)}</td><td>{customer.status}</td><td>{canManage ? <Button hasIconOnly iconDescription="Edit customer" kind="ghost" onClick={(event) => { event.stopPropagation(); beginEdit(customer); }} renderIcon={Edit} size="sm" /> : null}</td></tr>)}</tbody>
+                  <tbody>{visibleCustomers.map((customer) => <tr className={selectedId === customer.id ? "stock-row--selected" : ""} key={customer.id} onClick={() => setSelectedId(customer.id)}><td>{customer.code}</td><td>{customer.tradingName || customer.name}</td><td>{customer.defaultPriceTier.toUpperCase()}</td><td>{money(customer.outstandingBalance)}</td><td>{customer.status}</td><td>{canManage ? <Button hasIconOnly iconDescription="Edit customer" kind="ghost" onClick={(event) => { event.stopPropagation(); beginEdit(customer); }} renderIcon={Edit} size="sm" /> : null}</td></tr>)}</tbody>
                 </table>
               </div>
             </Tile>

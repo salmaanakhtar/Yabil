@@ -303,6 +303,10 @@ a {
   width: 100%;
 }
 
+.stock-layout > .cds--layer-two > .stock-panel {
+  height: 100%;
+}
+
 .stock-panel {
   border: 1px solid #e0e0e0;
   min-height: 0;
@@ -455,7 +459,14 @@ a {
 
 .stock-panel--detail {
   min-height: 0;
-  overflow: auto;
+  overflow-x: auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.workspace-search {
+  min-width: 17rem;
 }
 
 .stock-form-grid {
@@ -624,6 +635,10 @@ a {
   .stock-panel__header-actions {
     justify-content: flex-start;
     width: 100%;
+  }
+
+  .workspace-search {
+    min-width: 100%;
   }
 
   .stock-modal-backdrop {

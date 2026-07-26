@@ -8,6 +8,7 @@ import { useAuth } from "../auth/auth-provider";
 import { AccountFinancials } from "../components/account-financials";
 import { type AppModule, ModuleNavigation } from "../components/module-navigation";
 import { createSupplier, listSuppliers, updateSupplier } from "../lib/grv-api";
+import { matchesWorkspaceSearch } from "../lib/workspace-search";
 
 type SupplierForm = {
   billingAddress: string;
@@ -40,7 +41,9 @@ export function SuppliersWorkbenchScreen({ onNavigate }: { onNavigate: (module: 
   const [editorOpen, setEditorOpen] = useState(false);
   const [form, setForm] = useState(empty);
   const [notice, setNotice] = useState<string | null>(null);
+  const [searchInput, setSearchInput] = useState("");
   const suppliers = useQuery({ queryKey: ["suppliers"], queryFn: listSuppliers });
+  const visibleSuppliers = (suppliers.data ?? []).filter((supplier) => matchesWorkspaceSearch(searchInput, [supplier.code, supplier.name, supplier.tradingName]));
   const selectedSupplier = (suppliers.data ?? []).find((supplier) => supplier.id === selectedId) ?? null;
   const canManage = hasPermission("manage_suppliers");
 
@@ -113,12 +116,12 @@ export function SuppliersWorkbenchScreen({ onNavigate }: { onNavigate: (module: 
           <Layer>
             <Tile className="document-panel document-panel--table">
               <div className="stock-panel__header stock-panel__header--master">
-                <div className="stock-panel__title-group"><h2>Suppliers</h2><span>{suppliers.data?.length ?? 0} suppliers</span></div>
-                {canManage ? <div className="stock-panel__header-actions"><Button onClick={beginNew} renderIcon={Add} size="sm">New supplier</Button></div> : null}
+                <div className="stock-panel__title-group"><h2>Suppliers</h2><span>{visibleSuppliers.length} suppliers</span></div>
+                <div className="stock-panel__header-actions"><TextInput className="workspace-search" hideLabel id="supplier-search" labelText="Search suppliers" onChange={(event) => setSearchInput(event.currentTarget.value)} placeholder="Search code or name" value={searchInput} />{canManage ? <Button onClick={beginNew} renderIcon={Add} size="sm">New supplier</Button> : null}</div>
               </div>
               <div className="document-table-wrapper">
                 <table className="document-table"><thead><tr><th>Code</th><th>Name</th><th>Outstanding</th><th>Status</th><th /></tr></thead>
-                  <tbody>{(suppliers.data ?? []).map((supplier) => <tr className={selectedId === supplier.id ? "stock-row--selected" : ""} key={supplier.id} onClick={() => setSelectedId(supplier.id)}><td>{supplier.code}</td><td>{supplier.tradingName || supplier.name}</td><td>{money(supplier.outstandingBalance ?? 0)}</td><td>{supplier.status}</td><td>{canManage ? <Button hasIconOnly iconDescription="Edit supplier" kind="ghost" onClick={(event) => { event.stopPropagation(); beginEdit(supplier); }} renderIcon={Edit} size="sm" /> : null}</td></tr>)}</tbody>
+                  <tbody>{visibleSuppliers.map((supplier) => <tr className={selectedId === supplier.id ? "stock-row--selected" : ""} key={supplier.id} onClick={() => setSelectedId(supplier.id)}><td>{supplier.code}</td><td>{supplier.tradingName || supplier.name}</td><td>{money(supplier.outstandingBalance ?? 0)}</td><td>{supplier.status}</td><td>{canManage ? <Button hasIconOnly iconDescription="Edit supplier" kind="ghost" onClick={(event) => { event.stopPropagation(); beginEdit(supplier); }} renderIcon={Edit} size="sm" /> : null}</td></tr>)}</tbody>
                 </table>
               </div>
             </Tile>
