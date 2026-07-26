@@ -9,6 +9,7 @@ import { type AppModule, ModuleNavigation } from "../components/module-navigatio
 import { createSalesOrderPdfBlob, downloadSalesOrderPdf } from "../lib/sales-document-pdf";
 import { confirmSalesOrder, createSalesOrder, getSalesOrder, listCustomers, listSalesOrders, updateSalesOrder } from "../lib/sales-api";
 import { listStockMasterRows } from "../lib/stock-api";
+import { matchesWorkspaceSearch } from "../lib/workspace-search";
 
 type LineForm = { boxCount: string; id: string; quantity: string; skuId: string; unitPriceIncl: string; weightKg: string };
 const emptyLine = (): LineForm => ({ boxCount: "", id: crypto.randomUUID(), quantity: "", skuId: "", unitPriceIncl: "", weightKg: "" });
@@ -28,8 +29,10 @@ export function SalesOrdersWorkbenchScreen({ onNavigate }: { onNavigate: (module
   const [lines, setLines] = useState<LineForm[]>([emptyLine()]);
   const [notice, setNotice] = useState<string | null>(null);
   const [pdfPreviewUrl, setPdfPreviewUrl] = useState<string | null>(null);
+  const [searchInput, setSearchInput] = useState("");
   const canManage = hasPermission("manage_sales_orders");
   const orders = useQuery({ queryKey: ["sales-orders"], queryFn: () => listSalesOrders() });
+  const visibleOrders = (orders.data ?? []).filter((order) => matchesWorkspaceSearch(searchInput, [order.salesOrderNumber, order.customerName, order.customerReference]));
   const customers = useQuery({ queryKey: ["customers"], queryFn: listCustomers });
   const stockRows = useQuery({ queryKey: ["stock-skus", "sales"], queryFn: () => listStockMasterRows({ status: "active" }) });
   const selected = useQuery({ queryKey: ["sales-order", selectedId], queryFn: () => getSalesOrder(selectedId as string), enabled: Boolean(selectedId) });
@@ -109,10 +112,10 @@ export function SalesOrdersWorkbenchScreen({ onNavigate }: { onNavigate: (module
         <div className={`document-workspace-layout${selected.data ? " document-workspace-layout--detail-open" : ""}`}>
           <Layer><Tile className="document-panel document-panel--table">
             <div className="stock-panel__header stock-panel__header--master">
-              <div className="stock-panel__title-group"><h2>Sales Orders</h2><span>{orders.data?.length ?? 0} quotes</span></div>
-              {canManage ? <div className="stock-panel__header-actions"><Button onClick={beginNew} renderIcon={Add} size="sm">New sales order</Button></div> : null}
+              <div className="stock-panel__title-group"><h2>Sales Orders</h2><span>{visibleOrders.length} quotes</span></div>
+              <div className="stock-panel__header-actions"><TextInput className="workspace-search" hideLabel id="sales-order-search" labelText="Search sales orders" onChange={(event) => setSearchInput(event.currentTarget.value)} placeholder="Search number, customer, or reference" value={searchInput} />{canManage ? <Button onClick={beginNew} renderIcon={Add} size="sm">New sales order</Button> : null}</div>
             </div>
-            <div className="document-table-wrapper"><table className="document-table"><thead><tr><th>Number</th><th>Date</th><th>Customer</th><th>Reference</th><th>Total incl</th></tr></thead><tbody>{(orders.data ?? []).map((order) => <tr className={selectedId === order.id ? "stock-row--selected" : ""} key={order.id} onClick={() => setSelectedId(order.id)}><td>{order.salesOrderNumber}</td><td>{date(order.orderDate)}</td><td>{order.customerName}</td><td>{order.customerReference}</td><td>{money(order.totalIncl)}</td></tr>)}</tbody></table></div>
+            <div className="document-table-wrapper"><table className="document-table"><thead><tr><th>Number</th><th>Date</th><th>Customer</th><th>Reference</th><th>Total incl</th></tr></thead><tbody>{visibleOrders.map((order) => <tr className={selectedId === order.id ? "stock-row--selected" : ""} key={order.id} onClick={() => setSelectedId(order.id)}><td>{order.salesOrderNumber}</td><td>{date(order.orderDate)}</td><td>{order.customerName}</td><td>{order.customerReference}</td><td>{money(order.totalIncl)}</td></tr>)}</tbody></table></div>
           </Tile></Layer>
           {selected.data ? <Layer><Tile className="document-panel document-panel--detail"><div className="stock-panel__header"><div><h2>{selected.data.salesOrderNumber}</h2><span>{selected.data.customerName} - {selected.data.customerReference}</span></div><div className="stock-detail-actions"><Button kind="ghost" onClick={() => setSelectedId(null)} size="sm">Close</Button><Button kind="ghost" onClick={() => void previewPdf()} renderIcon={DocumentPdf} size="sm">Preview PDF</Button><Button kind="ghost" onClick={() => void downloadPdf()} renderIcon={Download} size="sm">Download PDF</Button>{canManage ? <Button kind="ghost" onClick={beginEdit} size="sm">Edit</Button> : null}{canManage ? <Button disabled={confirm.isPending} onClick={() => confirm.mutate(selected.data!.id)} size="sm">Confirm and create Invoice</Button> : null}</div></div><p className="stock-muted">Sales rep: {selected.data.salesRepresentative ?? "Unassigned"} - Terms: {selected.data.customerTerms ?? "-"}</p><div className="document-table-wrapper"><table className="document-table"><thead><tr><th>SKU</th><th>Boxes</th><th>Quantity</th><th>Weight kg</th><th>Price excl</th><th>VAT</th><th>Price incl</th></tr></thead><tbody>{selected.data.lines.map((line) => <tr key={line.id}><td>{line.stockCode} - {line.skuDescription}</td><td>{line.boxCount ?? line.quantity}</td><td>{line.quantity}</td><td>{line.weightKg ?? 0}</td><td>{money(line.unitPriceExcl)}</td><td>{money(line.vatAmount)}</td><td>{money(line.unitPriceIncl)}</td></tr>)}</tbody></table></div><p className="grv-total">Discount excl {money(selected.data.discountExcl ?? 0)} - Total excl {money(selected.data.subtotalExcl)} - VAT {money(selected.data.vatAmount)} - Total incl {money(selected.data.totalIncl)}</p></Tile></Layer> : null}
         </div>

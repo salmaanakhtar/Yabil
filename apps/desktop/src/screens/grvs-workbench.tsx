@@ -9,6 +9,7 @@ import { type AppModule, ModuleNavigation } from "../components/module-navigatio
 import { createGrv, getGrv, listGrvs, listSuppliers, updateGrv, voidGrv } from "../lib/grv-api";
 import { createGrvPdfBlob, downloadGrvPdf } from "../lib/grv-pdf";
 import { listStockMasterRows } from "../lib/stock-api";
+import { matchesWorkspaceSearch } from "../lib/workspace-search";
 
 type LineForm = { cost: string; id: string; p1: string; p2: string; p3: string; p4: string; p5: string; quantity: string; skuId: string; updatePrices: boolean };
 const emptyLine = (): LineForm => ({ cost: "", id: crypto.randomUUID(), p1: "", p2: "", p3: "", p4: "", p5: "", quantity: "", skuId: "", updatePrices: false });
@@ -27,11 +28,13 @@ export function GrvsWorkbenchScreen({ onNavigate }: { onNavigate: (module: AppMo
   const [lines, setLines] = useState<LineForm[]>([emptyLine()]);
   const [notice, setNotice] = useState<string | null>(null);
   const [pdfPreviewUrl, setPdfPreviewUrl] = useState<string | null>(null);
+  const [searchInput, setSearchInput] = useState("");
   const canManage = hasPermission("manage_grvs");
   const canVoid = hasPermission("void_grvs");
   const suppliers = useQuery({ queryKey: ["suppliers"], queryFn: listSuppliers });
   const stockRows = useQuery({ queryKey: ["stock-skus", "grv"], queryFn: () => listStockMasterRows({ status: "active" }) });
   const grvs = useQuery({ queryKey: ["grvs"], queryFn: () => listGrvs({ status: "all" }) });
+  const visibleGrvs = (grvs.data ?? []).filter((grv) => matchesWorkspaceSearch(searchInput, [grv.grvNumber, grv.supplierName, grv.supplierReference]));
   const selected = useQuery({ queryKey: ["grv", selectedId], queryFn: () => getGrv(selectedId as string), enabled: Boolean(selectedId) });
 
   useEffect(() => () => { if (pdfPreviewUrl) URL.revokeObjectURL(pdfPreviewUrl); }, [pdfPreviewUrl]);
@@ -109,10 +112,10 @@ export function GrvsWorkbenchScreen({ onNavigate }: { onNavigate: (module: AppMo
         <div className={`document-workspace-layout${selected.data ? " document-workspace-layout--detail-open" : ""}`}>
           <Layer><Tile className="document-panel document-panel--table">
             <div className="stock-panel__header stock-panel__header--master">
-              <div className="stock-panel__title-group"><h2>GRVs</h2><span>{grvs.data?.length ?? 0} records</span></div>
-              {canManage ? <div className="stock-panel__header-actions"><Button onClick={beginNew} renderIcon={Add} size="sm">New GRV</Button></div> : null}
+              <div className="stock-panel__title-group"><h2>GRVs</h2><span>{visibleGrvs.length} records</span></div>
+              <div className="stock-panel__header-actions"><TextInput className="workspace-search" hideLabel id="grv-search" labelText="Search GRVs" onChange={(event) => setSearchInput(event.currentTarget.value)} placeholder="Search number, supplier, or reference" value={searchInput} />{canManage ? <Button onClick={beginNew} renderIcon={Add} size="sm">New GRV</Button> : null}</div>
             </div>
-            <div className="document-table-wrapper"><table className="document-table"><thead><tr><th>Number</th><th>Date</th><th>Supplier</th><th>Reference</th><th>Total incl</th><th>Status</th></tr></thead><tbody>{(grvs.data ?? []).map((grv) => <tr className={selectedId === grv.id ? "stock-row--selected" : ""} key={grv.id} onClick={() => setSelectedId(grv.id)}><td>{grv.grvNumber}</td><td>{formatDate(grv.receivedAt)}</td><td>{grv.supplierName}</td><td>{grv.supplierReference}</td><td>{formatMoney(grv.totalIncl)}</td><td>{grv.status}</td></tr>)}</tbody></table></div>
+            <div className="document-table-wrapper"><table className="document-table"><thead><tr><th>Number</th><th>Date</th><th>Supplier</th><th>Reference</th><th>Total incl</th><th>Status</th></tr></thead><tbody>{visibleGrvs.map((grv) => <tr className={selectedId === grv.id ? "stock-row--selected" : ""} key={grv.id} onClick={() => setSelectedId(grv.id)}><td>{grv.grvNumber}</td><td>{formatDate(grv.receivedAt)}</td><td>{grv.supplierName}</td><td>{grv.supplierReference}</td><td>{formatMoney(grv.totalIncl)}</td><td>{grv.status}</td></tr>)}</tbody></table></div>
           </Tile></Layer>
           {selected.data ? <Layer><Tile className="document-panel document-panel--detail"><div className="stock-panel__header"><div><h2>{selected.data.grvNumber}</h2><span>{selected.data.status}</span></div><div className="stock-detail-actions"><Button kind="ghost" onClick={() => setSelectedId(null)} size="sm">Close</Button><Button kind="ghost" onClick={previewPdf} renderIcon={DocumentPdf} size="sm">Preview PDF</Button><Button kind="ghost" onClick={downloadPdf} renderIcon={Download} size="sm">Download PDF</Button>{canManage && selected.data.status === "posted" ? <Button kind="ghost" onClick={beginEdit} size="sm">Edit</Button> : null}{canVoid && selected.data.status === "posted" ? <Button kind="danger--ghost" disabled={voidMutation.isPending} onClick={() => voidMutation.mutate(selected.data!.id)} size="sm">Void</Button> : null}</div></div><p className="stock-muted">{selected.data.supplierName} · {selected.data.supplierReference} · {formatDate(selected.data.receivedAt)}</p><div className="document-table-wrapper"><table className="document-table"><thead><tr><th>SKU</th><th>Quantity</th><th>Cost excl</th><th>VAT</th><th>Cost incl</th></tr></thead><tbody>{selected.data.lines.map((line) => <tr key={line.id}><td>{line.stockCode} - {line.skuDescription}</td><td>{line.quantity}</td><td>{formatMoney(line.unitCostExcl)}</td><td>{formatMoney(line.vatAmount)}</td><td>{formatMoney(line.unitCostIncl)}</td></tr>)}</tbody></table></div><p className="grv-total">Total excl {formatMoney(selected.data.subtotalExcl)} · VAT {formatMoney(selected.data.vatAmount)} · Total incl {formatMoney(selected.data.totalIncl)}</p></Tile></Layer> : null}
         </div>

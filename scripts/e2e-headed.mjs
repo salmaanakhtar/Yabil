@@ -103,9 +103,11 @@ async function signInAndSelectCompany(page) {
 
 async function verifyStockMaster(page) {
   await page.getByRole("heading", { exact: true, name: "Stock master" }).waitFor();
+  await page.locator("#stock-search").fill("COLA-STR-12X100");
   await page.getByText("COLA-STR-12X100", { exact: true }).waitFor();
   await page.getByText("COLA-STR-12X100", { exact: true }).click();
   await page.getByRole("heading", { exact: true, name: "Item detail" }).waitFor();
+  await verifyDetailPanelScroll(page, ".stock-panel--detail");
 }
 
 async function verifySuppliersAndCreditorActivity(page) {
@@ -118,6 +120,9 @@ async function verifySuppliersAndCreditorActivity(page) {
   await page.locator("#supplier-opening").fill("50");
   await page.getByRole("button", { exact: true, name: "Create supplier" }).click();
   await page.getByText("Supplier saved.", { exact: true }).waitFor();
+  await page.locator("#supplier-search").fill("E2E-SUP");
+  await page.getByRole("cell", { exact: true, name: "E2E Supplier" }).waitFor();
+  await page.locator("#supplier-search").fill("");
   await page.getByRole("cell", { exact: true, name: "E2E Supplier" }).click();
   await page.locator(".document-workspace-layout--detail-open").waitFor();
   await page.getByRole("heading", { exact: true, name: "Financials and activity" }).waitFor();
@@ -142,6 +147,9 @@ async function verifyGrvs(page) {
   await page.locator("#grv-cost-0").fill("9");
   await page.getByRole("button", { exact: true, name: "Save and post GRV" }).click();
   await page.getByText("E2E-GRV-001", { exact: true }).waitFor();
+  await page.locator("#grv-search").fill("E2E-GRV-001");
+  await page.getByRole("cell", { exact: true, name: "E2E-GRV-001" }).waitFor();
+  await page.locator("#grv-search").fill("");
   await page.getByRole("cell", { exact: true, name: "E2E-GRV-001" }).click();
   await page.locator(".document-workspace-layout--detail-open").waitFor();
   await verifyDetailPanelScroll(page, ".document-panel--detail");
@@ -158,6 +166,9 @@ async function verifyCustomersAndDebtorActivity(page) {
   await page.locator("#customer-opening").fill("100");
   await page.getByRole("button", { exact: true, name: "Create customer" }).click();
   await page.getByText("Customer saved.", { exact: true }).waitFor();
+  await page.locator("#customer-search").fill("E2E-CUST");
+  await page.getByRole("cell", { exact: true, name: "E2E Customer" }).waitFor();
+  await page.locator("#customer-search").fill("");
   await page.getByRole("cell", { exact: true, name: "E2E Customer" }).click();
   await page.locator(".document-workspace-layout--detail-open").waitFor();
   await page.getByRole("heading", { exact: true, name: "Financials and activity" }).waitFor();
@@ -180,12 +191,18 @@ async function verifySalesOrdersAndInvoices(page) {
   await page.locator("#sales-qty-0").fill("1");
   await page.getByRole("button", { exact: true, name: "Save Sales Order" }).click();
   await page.getByText("E2E-SO-001", { exact: true }).waitFor();
+  await page.locator("#sales-order-search").fill("E2E-SO");
+  await page.getByRole("cell", { exact: true, name: "E2E-SO-001" }).waitFor();
+  await page.locator("#sales-order-search").fill("");
   await page.getByRole("cell", { exact: true, name: "E2E-SO-001" }).click();
   await page.locator(".document-workspace-layout--detail-open").waitFor();
   await verifyDetailPanelScroll(page, ".document-panel--detail");
   await page.getByRole("button", { exact: true, name: "Confirm and create Invoice" }).click();
   await page.getByRole("button", { exact: true, name: "Invoices" }).click();
   await page.getByRole("heading", { exact: true, name: "Invoices" }).waitFor();
+  await page.locator("#invoice-search").fill("E2E-SO");
+  await page.getByText("E2E-SO-001", { exact: true }).waitFor();
+  await page.locator("#invoice-search").fill("");
   await page.getByText("E2E-SO-001", { exact: true }).waitFor();
   await page.getByRole("cell", { exact: true, name: "E2E-SO-001" }).click();
   await page.locator(".document-workspace-layout--detail-open").waitFor();
