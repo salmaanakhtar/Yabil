@@ -5,7 +5,7 @@
 - The API writes an immutable audit entry for each successful authenticated mutation. Administrators can read the latest entries from `GET /api/v1/audit-log`.
 - Authenticated traffic is rate-limited, login and refresh routes have tighter limits, and browser-facing responses carry security headers.
 - The Electron renderer is isolated from Node.js and can neither open arbitrary windows nor navigate to arbitrary URLs.
-- The desktop installer is released through the `Publish desktop update` workflow. It uploads the installer and `latest.yml` to the public `yabil-desktop-updates` Vercel Blob store. Installed copies check that public feed on launch, download a new version, and install it when the user closes the app. The source repository and its GitHub releases can remain private.
+- The desktop installer is released through the `Publish desktop update` workflow as public GitHub Release assets. Installed copies check GitHub on launch, download a new version, and install it when the user closes the app. Keep the repository public so desktop users can retrieve updates without a GitHub token.
 
 ## Company database backup
 

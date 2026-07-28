@@ -5,6 +5,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 
 import { AuthProvider } from "./auth/auth-provider";
+import { ApplicationErrorBoundary } from "./components/application-error-boundary";
 import "./styles.css";
 import { App } from "./App";
 
@@ -21,9 +22,11 @@ const queryClient = new QueryClient({
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>
-      <AuthProvider>
-        <App />
-      </AuthProvider>
+      <ApplicationErrorBoundary>
+        <AuthProvider>
+          <App />
+        </AuthProvider>
+      </ApplicationErrorBoundary>
     </QueryClientProvider>
   </React.StrictMode>
 );
