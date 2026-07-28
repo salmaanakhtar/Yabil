@@ -2,7 +2,7 @@ import { Button } from "@carbon/react";
 
 import { useAuth } from "../auth/auth-provider";
 
-export type AppModule = "customers" | "grvs" | "invoices" | "sales-orders" | "stock" | "suppliers";
+export type AppModule = "customers" | "grvs" | "invoices" | "reports" | "sales-orders" | "stock" | "suppliers";
 
 export function ModuleNavigation({ active, onNavigate }: { active: AppModule; onNavigate: (module: AppModule) => void }) {
   const { hasPermission, logout } = useAuth();
@@ -20,6 +20,7 @@ export function ModuleNavigation({ active, onNavigate }: { active: AppModule; on
         {canViewFinancials ? <Button kind={active === "customers" ? "primary" : "ghost"} onClick={() => onNavigate("customers")} size="sm">Customers</Button> : null}
         {canViewSalesOrders ? <Button kind={active === "sales-orders" ? "primary" : "ghost"} onClick={() => onNavigate("sales-orders")} size="sm">Sales Orders</Button> : null}
         {canViewInvoices ? <Button kind={active === "invoices" ? "primary" : "ghost"} onClick={() => onNavigate("invoices")} size="sm">Invoices</Button> : null}
+        {canViewFinancials ? <Button kind={active === "reports" ? "primary" : "ghost"} onClick={() => onNavigate("reports")} size="sm">Reports</Button> : null}
       </div>
       <Button kind="ghost" onClick={() => void logout()} size="sm">Sign Out</Button>
     </nav>

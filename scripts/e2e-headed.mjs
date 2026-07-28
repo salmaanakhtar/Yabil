@@ -27,12 +27,13 @@ try {
   await verifyGrvs(page);
   await verifyCustomersAndDebtorActivity(page);
   await verifySalesOrdersAndInvoices(page);
+  await verifySettlementCreditNotesAndReporting(page);
 
   if (rendererErrors.length > 0) {
     throw new Error(`Renderer error(s): ${rendererErrors.map((error) => error.message).join("; ")}`);
   }
 
-  console.log("Headed Electron E2E passed: stock, suppliers/creditors, GRVs, customers/debtors, sales orders, and invoices.");
+  console.log("Headed Electron E2E passed: stock, suppliers/creditors, GRVs, customers/debtors, sales orders, invoices, settlement, credit notes, and reports.");
 } finally {
   await electronApp?.close();
   await stopApi(api);
@@ -216,6 +217,35 @@ async function verifySalesOrdersAndInvoices(page) {
   await verifyDocumentDetailToggle(page, "E2E-SO-001", false);
   await verifyDetailPanelScroll(page, ".document-panel--detail");
   await page.getByRole("button", { exact: true, name: "Preview PDF" }).waitFor();
+}
+
+async function verifySettlementCreditNotesAndReporting(page) {
+  await page.getByRole("button", { exact: true, name: "Issue credit note" }).click();
+  const creditDialog = page.getByRole("dialog", { exact: true, name: "Issue credit note / customer return" });
+  await creditDialog.waitFor();
+  await creditDialog.locator('input[id^="credit-note-quantity-"]').fill("1");
+  await creditDialog.getByRole("button", { exact: true, name: "Issue credit note" }).click();
+  await page.getByText(/CN-\d{6}/).waitFor();
+
+  await page.getByRole("button", { exact: true, name: "Customers" }).click();
+  await page.getByRole("heading", { exact: true, name: "Customers" }).waitFor();
+  await page.getByRole("cell", { exact: true, name: "E2E Customer" }).click();
+  await page.getByRole("heading", { exact: true, name: "Financials and activity" }).waitFor();
+  await page.locator("#customer-payment-amount").fill("5");
+  await page.locator("#customer-payment-reference").fill("E2E-CUST-ALLOC-001");
+  await page.locator('input[id^="customer-allocate-"]').first().fill("5");
+  await page.getByRole("button", { exact: true, name: "Record payment" }).click();
+  await page.getByRole("tab", { exact: true, name: "Activity" }).click();
+  await page.getByText("E2E-CUST-ALLOC-001", { exact: true }).waitFor();
+  await page.getByRole("button", { exact: true, name: "Allocate payment" }).click();
+  const allocationDialog = page.getByRole("dialog", { exact: true, name: "Allocate payment" });
+  await allocationDialog.waitFor();
+  await allocationDialog.getByRole("button", { exact: true, name: "Save allocations" }).click();
+  await allocationDialog.waitFor({ state: "hidden" });
+
+  await page.getByRole("button", { exact: true, name: "Reports" }).click();
+  await page.getByRole("heading", { exact: true, name: "Operational reporting" }).waitFor();
+  await page.getByText("Net sales incl", { exact: true }).waitFor();
 }
 
 async function verifyDetailPanelScroll(page, selector) {

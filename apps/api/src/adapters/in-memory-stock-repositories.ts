@@ -1,6 +1,7 @@
 import { buildPriceBookFromInclusivePrices, type StockRepositoryBundle } from "@yabil/domain";
 import type {
   CreateDepartmentInput,
+  AuditLogEntry,
   CreateParentItemInput,
   CreateStockSkuInput,
   AccountPayment,
@@ -19,7 +20,7 @@ import type {
   UpdateParentItemInput,
   UpdateStockSkuInput
 } from "@yabil/domain";
-import type { Customer, CreateCustomerInput, InvoiceDocument, SalesDocumentFilters, SalesOrderDocument, UpdateCustomerInput } from "@yabil/domain";
+import type { CreditNoteDocument, Customer, CreateCustomerInput, InvoiceDocument, SalesDocumentFilters, SalesOrderDocument, UpdateCustomerInput } from "@yabil/domain";
 import { deriveOpeningBalanceExcl } from "@yabil/domain";
 
 export function createInMemoryStockRepositoryBundle(): StockRepositoryBundle {
@@ -33,7 +34,9 @@ export function createInMemoryStockRepositoryBundle(): StockRepositoryBundle {
   const customers = new Map<string, Customer[]>();
   const salesOrders = new Map<string, SalesOrderDocument[]>();
   const invoices = new Map<string, InvoiceDocument[]>();
+  const creditNotes = new Map<string, CreditNoteDocument[]>();
   const accountPayments = new Map<string, AccountPayment[]>();
+  const auditLogs = new Map<string, AuditLogEntry[]>();
   const salesDocumentCounters = new Map<string, number>();
 
   const ensureBucket = <T>(store: Map<string, T[]>, companyId: string): T[] => {
@@ -215,6 +218,7 @@ export function createInMemoryStockRepositoryBundle(): StockRepositoryBundle {
               departmentName: department?.name ?? "",
               description: sku.description,
               itemName: parentItem?.itemName ?? "",
+              lastCost: sku.lastCost,
               parentItemId: sku.parentItemId,
               prices: sku.prices,
               skuId: sku.id,
@@ -433,14 +437,25 @@ export function createInMemoryStockRepositoryBundle(): StockRepositoryBundle {
       async getById(companyId: string, invoiceId: string) { return ensureBucket(invoices, companyId).find((document) => document.id === invoiceId) ?? null; },
       async list(companyId: string, filters: SalesDocumentFilters) { return filterDocuments(ensureBucket(invoices, companyId), filters, "invoiceNumber"); }
     },
+    creditNotes: {
+      async create(companyId: string, document: Omit<CreditNoteDocument, "id">) { const next: CreditNoteDocument = { ...document, id: crypto.randomUUID() }; ensureBucket(creditNotes, companyId).push(next); return next; },
+      async delete(companyId: string, creditNoteId: string) { const bucket = ensureBucket(creditNotes, companyId); const index = bucket.findIndex((document) => document.id === creditNoteId); if (index >= 0) bucket.splice(index, 1); },
+      async listForInvoice(companyId: string, invoiceId: string) { return ensureBucket(creditNotes, companyId).filter((document) => document.invoiceId === invoiceId); },
+      async listForCustomer(companyId: string, customerId: string) { return ensureBucket(creditNotes, companyId).filter((document) => document.customerId === customerId); }
+    },
     accountPayments: {
-      async create(companyId: string, payment: Omit<AccountPayment, "id">) { const next = { ...payment, id: crypto.randomUUID() }; ensureBucket(accountPayments, companyId).push(next); return next; },
+      async create(companyId: string, payment: Omit<AccountPayment, "id">) { const next = { ...payment, allocations: payment.allocations ?? [], id: crypto.randomUUID() }; ensureBucket(accountPayments, companyId).push(next); return next; },
       async getById(companyId: string, paymentId: string) { return ensureBucket(accountPayments, companyId).find((payment) => payment.id === paymentId) ?? null; },
       async listForParty(companyId: string, partyType: "customer" | "supplier", partyId: string) { return ensureBucket(accountPayments, companyId).filter((payment) => payment.partyType === partyType && payment.partyId === partyId).sort((left, right) => right.occurredAt.localeCompare(left.occurredAt)); },
       async void(companyId: string, paymentId: string, input: Pick<AccountPayment, "voidedAt" | "voidedByUserId" | "voidReason">) { const bucket = ensureBucket(accountPayments, companyId); const index = bucket.findIndex((payment) => payment.id === paymentId); const current = bucket[index]; if (!current) return null; const next = { ...current, ...input, status: "voided" as const }; bucket[index] = next; return next; }
+      ,async replaceAllocations(companyId: string, paymentId: string, allocations: AccountPayment["allocations"]) { const bucket = ensureBucket(accountPayments, companyId); const index = bucket.findIndex((payment) => payment.id === paymentId); const current = bucket[index]; if (!current) return null; const next = { ...current, allocations }; bucket[index] = next; return next; }
+    },
+    auditLogs: {
+      async create(companyId: string, entry: Omit<AuditLogEntry, "id">) { const next: AuditLogEntry = { ...entry, id: crypto.randomUUID() }; ensureBucket(auditLogs, companyId).push(next); return next; },
+      async list(companyId: string, limit: number) { return [...ensureBucket(auditLogs, companyId)].sort((left, right) => right.occurredAt.localeCompare(left.occurredAt)).slice(0, limit); }
     },
     salesDocumentNumbers: {
-      async nextNumber(companyId: string, prefix: "SO" | "INV") { const next = (salesDocumentCounters.get(companyId) ?? 0) + 1; salesDocumentCounters.set(companyId, next); return `${prefix}-${String(next).padStart(6, "0")}`; }
+      async nextNumber(companyId: string, prefix: "SO" | "INV" | "CN") { const next = (salesDocumentCounters.get(companyId) ?? 0) + 1; salesDocumentCounters.set(companyId, next); return `${prefix}-${String(next).padStart(6, "0")}`; }
     }
   };
 }

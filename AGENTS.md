@@ -57,7 +57,9 @@ Update `AGENTS.md` first with confirmed product context, module scope, and agree
 - Both profiles retain legal/trading, contact, VAT, address, status, note, and dated opening-balance data
 - Customer debtor balances derive from opening balances, issued Invoices, and active customer payments
 - Supplier creditor balances derive from opening balances, posted GRVs, and active supplier payouts
-- Payments are unallocated, VAT-neutral settlement records; they can be voided but not deleted
+- Payments are VAT-neutral settlement records; they may remain on account or be allocated across invoices (customers) and posted GRVs (suppliers), but allocations may never exceed either the payment or document balance
+- Voiding a payment reverses its settlement effect and preserves its allocation history; payments are never deleted
+- Credit notes are immutable, invoice-linked customer documents; they may be partial, reduce the invoice/customer balance, and may return the credited SKU quantities to stock
 - Exclusive and inclusive reporting is available; payment amounts are mirrored in both operational balance views
 - Financials and activity appear inside Customer and Supplier detail tabs with lifetime, calendar-month, calendar-year, and custom date reporting
 - Completed customer orders are reported from issued Invoices; converted Sales Orders remain deleted as agreed
@@ -115,6 +117,8 @@ Update `AGENTS.md` first with confirmed product context, module scope, and agree
 - Permissions direction for v1: basic roles
 - Performance direction: MongoDB indexes are initialized once per warm API runtime; authenticated requests retain session-revocation validation without rebuilding the full user/company view; desktop reference data uses a short cache window and invalidates after mutations
 - Production API deployment: the Vercel `api/v1/index.ts` function is explicitly pinned to the Mumbai region (`bom1`) in `vercel.json`; verify the deployed function region after every region-related release
+- Release direction: Windows releases are versioned NSIS installers built in CI, published with their checksums and update metadata; installed desktop apps check the release feed and offer a verified update without requiring a manual reinstall
+- Operational safeguards: production changes require an audit record, repeatable backup/restore evidence, protected API request limits, and automated regression coverage before release
 - Phase 3 delivery highlights:
   - MongoDB-backed stock repositories now exist alongside the in-memory development path
   - the desktop stock master is wired to the live API with create/edit/opening-balance/deactivate flows

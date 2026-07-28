@@ -1,4 +1,5 @@
 import type {
+  AuditLogEntry,
   CreateDepartmentInput,
   AccountPayment,
   CreateParentItemInput,
@@ -20,7 +21,7 @@ import type {
   Supplier,
   UpdateSupplierInput
 } from "./types.js";
-import type { Customer, CreateCustomerInput, InvoiceDocument, SalesDocumentFilters, SalesOrderDocument, UpdateCustomerInput } from "./types.js";
+import type { CreditNoteDocument, Customer, CreateCustomerInput, InvoiceDocument, SalesDocumentFilters, SalesOrderDocument, UpdateCustomerInput } from "./types.js";
 
 export interface DepartmentRepository {
   create(companyId: string, input: CreateDepartmentInput): Promise<Department>;
@@ -96,13 +97,24 @@ export interface InvoiceRepository {
   getById(companyId: string, invoiceId: string): Promise<InvoiceDocument | null>;
   list(companyId: string, filters: SalesDocumentFilters): Promise<InvoiceDocument[]>;
 }
+export interface CreditNoteRepository {
+  create(companyId: string, document: Omit<CreditNoteDocument, "id">): Promise<CreditNoteDocument>;
+  delete(companyId: string, creditNoteId: string): Promise<void>;
+  listForInvoice(companyId: string, invoiceId: string): Promise<CreditNoteDocument[]>;
+  listForCustomer(companyId: string, customerId: string): Promise<CreditNoteDocument[]>;
+}
 export interface AccountPaymentRepository {
   create(companyId: string, payment: Omit<AccountPayment, "id">): Promise<AccountPayment>;
   getById(companyId: string, paymentId: string): Promise<AccountPayment | null>;
   listForParty(companyId: string, partyType: "customer" | "supplier", partyId: string): Promise<AccountPayment[]>;
   void(companyId: string, paymentId: string, input: Pick<AccountPayment, "voidedAt" | "voidedByUserId" | "voidReason">): Promise<AccountPayment | null>;
+  replaceAllocations(companyId: string, paymentId: string, allocations: AccountPayment["allocations"]): Promise<AccountPayment | null>;
 }
-export interface SalesDocumentNumberRepository { nextNumber(companyId: string, prefix: "SO" | "INV"): Promise<string>; }
+export interface AuditLogRepository {
+  create(companyId: string, entry: Omit<AuditLogEntry, "id">): Promise<AuditLogEntry>;
+  list(companyId: string, limit: number): Promise<AuditLogEntry[]>;
+}
+export interface SalesDocumentNumberRepository { nextNumber(companyId: string, prefix: "SO" | "INV" | "CN"): Promise<string>; }
 
 export interface StockReadModelRepository {
   buildStockMasterRows(
@@ -123,6 +135,8 @@ export interface StockRepositoryBundle {
   customers: CustomerRepository;
   salesOrders: SalesOrderRepository;
   invoices: InvoiceRepository;
+  creditNotes: CreditNoteRepository;
   accountPayments: AccountPaymentRepository;
+  auditLogs: AuditLogRepository;
   salesDocumentNumbers: SalesDocumentNumberRepository;
 }

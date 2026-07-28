@@ -15,6 +15,7 @@ import { SuppliersWorkbenchScreen } from "./screens/suppliers-workbench";
 import { CustomersWorkbenchScreen } from "./screens/customers-workbench";
 import { SalesOrdersWorkbenchScreen } from "./screens/sales-orders-workbench";
 import { InvoicesWorkbenchScreen } from "./screens/invoices-workbench";
+import { ReportsWorkbenchScreen } from "./screens/reports-workbench";
 import { type AppModule } from "./components/module-navigation";
 
 const modulePermissions: Partial<Record<AppModule, "view_financials" | "view_grvs" | "view_sales_orders" | "view_invoices">> = {
@@ -23,6 +24,7 @@ const modulePermissions: Partial<Record<AppModule, "view_financials" | "view_grv
   invoices: "view_invoices",
   "sales-orders": "view_sales_orders",
   suppliers: "view_financials"
+  ,reports: "view_financials"
 };
 
 export function App() {
@@ -232,6 +234,10 @@ export function App() {
 
   if (activeModule === "invoices") {
     return <InvoicesWorkbenchScreen onNavigate={setActiveModule} />;
+  }
+
+  if (activeModule === "reports") {
+    return <ReportsWorkbenchScreen onNavigate={setActiveModule} />;
   }
 
   return <StockWorkbenchScreen onNavigate={setActiveModule} />;

@@ -121,6 +121,33 @@ export const invoiceSchema = z.object({
   issuedAt: z.string().datetime(),
   sourceSalesOrderNumber: z.string().trim().min(1)
 });
+export const creditNoteLineInputSchema = z.object({
+  quantity: quantitySchema,
+  restock: z.boolean().optional().default(true),
+  salesLineId: z.string().trim().min(1)
+});
+export const createCreditNoteInputSchema = z.object({
+  issuedAt: z.string().datetime(),
+  lines: z.array(creditNoteLineInputSchema).min(1),
+  note: z.string().trim().min(1).nullable().optional().default(null)
+});
+export const creditNoteLineSchema = salesLineSchema.extend({ restock: z.boolean(), sourceSalesLineId: z.string().trim().min(1) });
+export const creditNoteSchema = z.object({
+  companyId: z.string().trim().min(1),
+  createdAt: z.string().datetime(),
+  creditNoteNumber: z.string().trim().min(1),
+  customerId: z.string().trim().min(1),
+  customerName: z.string().trim().min(1),
+  id: z.string().trim().min(1),
+  invoiceId: z.string().trim().min(1),
+  invoiceNumber: z.string().trim().min(1),
+  issuedAt: z.string().datetime(),
+  lines: z.array(creditNoteLineSchema),
+  note: z.string().trim().min(1).nullable(),
+  subtotalExcl: moneySchema,
+  totalIncl: moneySchema,
+  vatAmount: moneySchema
+});
 
 export const salesOrderFiltersSchema = z.object({
   customerId: z.string().trim().min(1).optional(),
@@ -137,5 +164,7 @@ export type SalesLineInputDto = z.infer<typeof salesLineInputSchema>;
 export type CreateSalesOrderInputDto = z.infer<typeof createSalesOrderInputSchema>;
 export type SalesOrderDto = z.infer<typeof salesOrderSchema>;
 export type InvoiceDto = z.infer<typeof invoiceSchema>;
+export type CreateCreditNoteInputDto = z.infer<typeof createCreditNoteInputSchema>;
+export type CreditNoteDto = z.infer<typeof creditNoteSchema>;
 export type SalesOrderFiltersDto = z.infer<typeof salesOrderFiltersSchema>;
 export type InvoiceFiltersDto = z.infer<typeof invoiceFiltersSchema>;

@@ -165,6 +165,7 @@ function createInMemoryBundle(): StockRepositoryBundle {
               departmentName: department?.name ?? "",
               description: sku.description,
               itemName: parentItem?.itemName ?? "",
+              lastCost: sku.lastCost,
               parentItemId: sku.parentItemId,
               prices: sku.prices,
               skuId: sku.id,
@@ -287,7 +288,9 @@ function createInMemoryBundle(): StockRepositoryBundle {
     customers: {} as StockRepositoryBundle["customers"],
     salesOrders: {} as StockRepositoryBundle["salesOrders"],
     invoices: {} as StockRepositoryBundle["invoices"],
+    creditNotes: {} as StockRepositoryBundle["creditNotes"],
     accountPayments: {} as StockRepositoryBundle["accountPayments"],
+    auditLogs: {} as StockRepositoryBundle["auditLogs"],
     salesDocumentNumbers: {} as StockRepositoryBundle["salesDocumentNumbers"]
   };
 }

@@ -179,6 +179,7 @@ export const stockMasterRowSchema = z.object({
   departmentName: z.string().trim().min(1),
   description: z.string().trim().min(1),
   itemName: z.string().trim().min(1),
+  lastCost: nonNegativeMoneySchema,
   parentItemId: z.string().trim().min(1),
   prices: priceBookSchema,
   skuId: z.string().trim().min(1),
