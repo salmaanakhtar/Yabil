@@ -26,3 +26,8 @@ jobs:
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @yabil/desktop release:win
+      - shell: pwsh
+        run: |
+          $assets = Get-ChildItem -LiteralPath apps/desktop/release -File | Where-Object { $_.Name -eq 'latest.yml' -or $_.Name -match '\.exe(\.blockmap)?$' }
+          if ($assets.Count -lt 3) { throw 'The installer, blockmap, or update manifest was not produced.' }
+          gh release create $env:GITHUB_REF_NAME --title ("Yabil " + $env:GITHUB_REF_NAME.TrimStart('v')) --generate-notes $assets.FullName
