@@ -4,7 +4,7 @@ import { roundCurrency } from "../stock/pricing.js";
 import type { StockRepositoryBundle } from "../stock/repositories.js";
 import { StockCatalogService } from "../stock/service.js";
 import { AccountReportingService, deriveOpeningBalanceExcl } from "../accounts/service.js";
-import type { CreateCustomerInput, CreateSalesOrderInput, Customer, InvoiceDocument, SalesDocumentFilters, SalesLine, SalesLineInput, SalesOrderDocument, UpdateCustomerInput, UpdateSalesOrderInput } from "../stock/types.js";
+import type { CreditNoteDocument, CreditNoteLine, CreateCreditNoteInput, CreateCustomerInput, CreateSalesOrderInput, Customer, InvoiceDocument, SalesDocumentFilters, SalesLine, SalesLineInput, SalesOrderDocument, UpdateCustomerInput, UpdateSalesOrderInput } from "../stock/types.js";
 
 export class SalesService {
   private readonly stockService: StockCatalogService;
@@ -56,6 +56,82 @@ export class SalesService {
     const document = await this.repositories.invoices.getById(companyId, invoiceId);
     if (!document) throw new NotFoundError(`Invoice ${invoiceId} was not found.`);
     return document;
+  }
+
+  async listCreditNotes(companyId: string, invoiceId: string): Promise<CreditNoteDocument[]> {
+    await this.getInvoice(companyId, invoiceId);
+    return this.repositories.creditNotes.listForInvoice(companyId, invoiceId);
+  }
+
+  async createCreditNote(companyId: string, invoiceId: string, input: CreateCreditNoteInput): Promise<CreditNoteDocument> {
+    const invoice = await this.getInvoice(companyId, invoiceId);
+    const existing = await this.repositories.creditNotes.listForInvoice(companyId, invoiceId);
+    if (new Set(input.lines.map((line) => line.salesLineId)).size !== input.lines.length) {
+      throw new ValidationError("A credit note may only include each invoice line once.");
+    }
+
+    const lines = input.lines.map((inputLine): CreditNoteLine => {
+      const invoiceLine = invoice.lines.find((line) => line.id === inputLine.salesLineId);
+      if (!invoiceLine) throw new ValidationError("A credit note line must belong to the selected invoice.");
+      const previouslyCredited = existing
+        .flatMap((document) => document.lines)
+        .filter((line) => line.sourceSalesLineId === invoiceLine.id)
+        .reduce((total, line) => total + line.quantity, 0);
+      if (inputLine.quantity > invoiceLine.quantity - previouslyCredited + 0.000001) {
+        throw new ValidationError(`${invoiceLine.stockCode} cannot be credited beyond the invoiced quantity.`);
+      }
+      const ratio = inputLine.quantity / invoiceLine.quantity;
+      return {
+        ...invoiceLine,
+        boxCount: roundCurrency(invoiceLine.boxCount * ratio),
+        quantity: roundCurrency(inputLine.quantity),
+        restock: inputLine.restock ?? true,
+        sourceSalesLineId: invoiceLine.id,
+        vatAmount: roundCurrency(invoiceLine.vatAmount * inputLine.quantity),
+        weightKg: roundCurrency(invoiceLine.weightKg * ratio)
+      };
+    });
+
+    const grossExcl = roundCurrency(lines.reduce((total, line) => total + line.quantity * line.unitPriceExcl, 0));
+    const invoiceGrossExcl = roundCurrency(invoice.lines.reduce((total, line) => total + line.quantity * line.unitPriceExcl, 0));
+    const proportionalDiscount = invoiceGrossExcl === 0 ? 0 : roundCurrency(invoice.discountExcl * grossExcl / invoiceGrossExcl);
+    const subtotalExcl = roundCurrency(grossExcl - proportionalDiscount);
+    const vatAmount = roundCurrency(subtotalExcl * VAT_RATE);
+    const now = new Date().toISOString();
+    const document = await this.repositories.creditNotes.create(companyId, {
+      companyId,
+      createdAt: now,
+      creditNoteNumber: await this.repositories.salesDocumentNumbers.nextNumber(companyId, "CN"),
+      customerId: invoice.customerId,
+      customerName: invoice.customerName,
+      invoiceId: invoice.id,
+      invoiceNumber: invoice.invoiceNumber,
+      issuedAt: input.issuedAt,
+      lines,
+      note: input.note?.trim() || null,
+      subtotalExcl,
+      totalIncl: roundCurrency(subtotalExcl + vatAmount),
+      vatAmount
+    });
+
+    try {
+      for (const line of lines.filter((line) => line.restock)) {
+        await this.stockService.recordCreditNoteReturn(companyId, line.skuId, {
+          occurredAt: input.issuedAt,
+          quantity: line.quantity,
+          referenceId: document.id,
+          referenceNumber: document.creditNoteNumber,
+          unitSalePriceExcl: line.unitPriceExcl,
+          unitSalePriceIncl: line.unitPriceIncl
+        });
+      }
+      await this.accounts.refreshPartyBalance(companyId, "customer", invoice.customerId);
+      return document;
+    } catch (error) {
+      await this.stockService.reverseInvoiceIssue(companyId, document.id);
+      await this.repositories.creditNotes.delete(companyId, document.id);
+      throw error;
+    }
   }
 
   async confirmSalesOrder(companyId: string, salesOrderId: string): Promise<InvoiceDocument> {

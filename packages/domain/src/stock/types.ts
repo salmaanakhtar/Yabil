@@ -4,7 +4,7 @@ export type EntityStatus = "active" | "inactive";
 export type UserRole = "admin" | "standard_user" | "stock_manager";
 export type PriceTierKey = (typeof PRICE_TIER_KEYS)[number];
 export type StockMasterSortKey = "department" | "description" | "stockCode";
-export type StockTransactionType = "grv_receipt" | "invoice_issue" | "opening_balance";
+export type StockTransactionType = "credit_note_return" | "grv_receipt" | "invoice_issue" | "opening_balance";
 export type StockTransactionStatus = "active" | "reversed";
 
 export interface Department {
@@ -287,6 +287,13 @@ export interface SalesDocumentBase {
 }
 export interface SalesOrderDocument extends SalesDocumentBase { id: string; salesOrderNumber: string; }
 export interface InvoiceDocument extends SalesDocumentBase { id: string; invoiceNumber: string; issuedAt: string; sourceSalesOrderNumber: string; }
+export interface CreditNoteLine extends SalesLine { restock: boolean; sourceSalesLineId: string; }
+export interface CreditNoteDocument {
+  companyId: string; createdAt: string; creditNoteNumber: string; customerId: string; customerName: string; id: string;
+  invoiceId: string; invoiceNumber: string; issuedAt: string; lines: CreditNoteLine[]; note: string | null;
+  subtotalExcl: number; totalIncl: number; vatAmount: number;
+}
+export interface CreateCreditNoteInput { issuedAt: string; lines: Array<{ quantity: number; restock?: boolean; salesLineId: string }>; note?: string | null; }
 export interface CreateSalesOrderInput {
   customerId: string;
   customerReference: string;
@@ -304,8 +311,11 @@ export type AccountPartyType = "customer" | "supplier";
 export type PaymentMethod = "bank_transfer" | "card" | "cash" | "cheque" | "other";
 export type PaymentStatus = "posted" | "voided";
 
+export interface AuditLogEntry { action: string; companyId: string; id: string; occurredAt: string; outcome: "succeeded"; requestPath: string; userId: string; }
+
 export interface AccountPayment {
   amount: number;
+  allocations: AccountPaymentAllocation[];
   companyId: string;
   createdAt: string;
   createdByUserId: string;
@@ -324,8 +334,11 @@ export interface AccountPayment {
   voidReason: string | null;
 }
 
+export interface AccountPaymentAllocation { amount: number; documentId: string; documentNumber: string; documentType: "invoice" | "grv"; }
+
 export interface CreateAccountPaymentInput {
   amount: number;
+  allocations?: AccountPaymentAllocation[];
   method: PaymentMethod;
   note?: string | null;
   occurredAt: string;
@@ -356,7 +369,12 @@ export interface AccountActivity {
   occurredAt: string;
   reference: string;
   status: "active" | "voided";
-  type: "document" | "opening_balance" | "payment" | "payment_void";
+  type: "credit_note" | "document" | "opening_balance" | "payment" | "payment_void";
+}
+
+export interface SettlementDocumentBalance {
+  allocatedAmount: number; creditAmount: number; documentId: string; documentNumber: string;
+  documentType: "invoice" | "grv"; issuedAt: string; outstandingAmount: number; totalAmount: number;
 }
 
 export interface AccountFinancialReport {
@@ -385,6 +403,7 @@ export interface StockMasterRow {
   departmentName: string;
   description: string;
   itemName: string;
+  lastCost: number;
   parentItemId: string;
   prices: PriceBook;
   skuId: string;

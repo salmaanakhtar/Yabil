@@ -1,5 +1,7 @@
 import {
   authSessionResponseSchema,
+  auditLogEntrySchema,
+  auditLogQuerySchema,
   bootstrapSetupInputSchema,
   bootstrapSetupResponseSchema,
   grvReceiptInputSchema,
@@ -26,16 +28,22 @@ import {
   ,accountFinancialReportSchema
   ,accountPaymentSchema
   ,createAccountPaymentInputSchema
+  ,replacePaymentAllocationsInputSchema
+  ,settlementDocumentBalanceSchema
   ,financialPeriodQuerySchema
   ,voidAccountPaymentInputSchema
   ,createCustomerInputSchema
   ,createSalesOrderInputSchema
+  ,createCreditNoteInputSchema
+  ,creditNoteSchema
   ,customerSchema
   ,invoiceFiltersSchema
   ,invoiceSchema
   ,salesOrderFiltersSchema
   ,salesOrderSchema
   ,updateCustomerInputSchema
+  ,operationalReportQuerySchema
+  ,operationalReportSchema
 } from "@yabil/contracts";
 import {
   ForbiddenError,
@@ -45,6 +53,7 @@ import {
   type InvoiceIssueInput,
   StockCatalogService,
   AccountReportingService,
+  OperationalReportingService,
   type CreateStockSkuInput,
   type OpeningBalanceInput,
   type StockMasterFilters,
@@ -53,6 +62,7 @@ import {
   type UpdateStockSkuInput
   ,type AccountFinancialPeriod
   ,type CreateAccountPaymentInput
+  ,type CreateCreditNoteInput
 } from "@yabil/domain";
 import {
   SalesService,
@@ -70,6 +80,8 @@ import {
   type UpdateSupplierInput
 } from "@yabil/domain";
 import cors from "@fastify/cors";
+import helmet from "@fastify/helmet";
+import rateLimit from "@fastify/rate-limit";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 
 import {
@@ -97,12 +109,14 @@ export function buildServer({
   setupService
 }: BuildServerOptions): FastifyInstance {
   const server = Fastify({
-    logger: true
+    logger: true,
+    trustProxy: true
   });
   const stockService = new StockCatalogService(repositories);
   const grvService = new GrvService(repositories);
   const salesService = new SalesService(repositories);
   const accountReportingService = new AccountReportingService(repositories);
+  const operationalReportingService = new OperationalReportingService(repositories);
 
   server.decorateRequest("auth", null as unknown as FastifyRequest["auth"]);
   server.decorateRequest("context", undefined as unknown as FastifyRequest["context"]);
@@ -115,6 +129,11 @@ export function buildServer({
 
       callback(new Error("Origin is not allowed by Yabil API CORS policy."), false);
     }
+  });
+  void server.register(helmet, { contentSecurityPolicy: false });
+  void server.register(rateLimit, {
+    max: 240,
+    timeWindow: "1 minute"
   });
 
   server.addHook("onRequest", async (request) => {
@@ -176,12 +195,12 @@ export function buildServer({
     });
   });
 
-  server.post("/api/v1/session/login", async (request) => {
+  server.post("/api/v1/session/login", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (request) => {
     const body = loginInputSchema.parse(request.body);
     return loginResponseSchema.parse(await authService.login(body));
   });
 
-  server.post("/api/v1/session/refresh", async (request) => {
+  server.post("/api/v1/session/refresh", { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } }, async (request) => {
     const body = refreshSessionInputSchema.parse(request.body);
     return refreshSessionResponseSchema.parse(await authService.refresh(body.refreshToken));
   });
@@ -258,6 +277,25 @@ export function buildServer({
     const payments = await repositories.accountPayments.listForParty(request.context.companyId, "supplier", request.params.supplierId);
     return payments.map((payment) => accountPaymentSchema.parse(payment));
   });
+  server.addHook("onResponse", async (request, reply) => {
+    if (!["POST", "PATCH", "PUT", "DELETE"].includes(request.method) || reply.statusCode >= 400 || !request.auth?.userId || !request.context) return;
+    try {
+      await repositories.auditLogs.create(request.context.companyId, {
+        action: request.method,
+        companyId: request.context.companyId,
+        occurredAt: new Date().toISOString(),
+        outcome: "succeeded",
+        requestPath: request.url.split("?")[0] ?? request.url,
+        userId: request.auth.userId
+      });
+    } catch (error) {
+      request.log.error(error, "Audit record could not be persisted after a successful mutation.");
+    }
+  });
+  server.get<{ Params: { supplierId: string } }>("/api/v1/suppliers/:supplierId/settlement-documents", async (request) => {
+    ensureStockPermission(request, "view_financials");
+    return (await accountReportingService.getSettlementDocuments(request.context.companyId, "supplier", request.params.supplierId)).map((document) => settlementDocumentBalanceSchema.parse(document));
+  });
 
   server.post<{ Params: { supplierId: string } }>("/api/v1/suppliers/:supplierId/payments", async (request) => {
     ensureStockPermission(request, "manage_payments");
@@ -269,6 +307,11 @@ export function buildServer({
     ensureStockPermission(request, "manage_payments");
     const body = voidAccountPaymentInputSchema.parse(request.body);
     return accountPaymentSchema.parse(await accountReportingService.voidPayment(request.context.companyId, "supplier", request.params.supplierId, request.params.paymentId, body.reason, request.auth!.userId));
+  });
+  server.put<{ Params: { supplierId: string; paymentId: string } }>("/api/v1/suppliers/:supplierId/payments/:paymentId/allocations", async (request) => {
+    ensureStockPermission(request, "manage_payments");
+    const body = replacePaymentAllocationsInputSchema.parse(request.body);
+    return accountPaymentSchema.parse(await accountReportingService.replacePaymentAllocations(request.context.companyId, "supplier", request.params.supplierId, request.params.paymentId, body.allocations));
   });
 
   server.get("/api/v1/customers", async (request) => {
@@ -297,6 +340,10 @@ export function buildServer({
     const payments = await repositories.accountPayments.listForParty(request.context.companyId, "customer", request.params.customerId);
     return payments.map((payment) => accountPaymentSchema.parse(payment));
   });
+  server.get<{ Params: { customerId: string } }>("/api/v1/customers/:customerId/settlement-documents", async (request) => {
+    ensureStockPermission(request, "view_financials");
+    return (await accountReportingService.getSettlementDocuments(request.context.companyId, "customer", request.params.customerId)).map((document) => settlementDocumentBalanceSchema.parse(document));
+  });
 
   server.post<{ Params: { customerId: string } }>("/api/v1/customers/:customerId/payments", async (request) => {
     ensureStockPermission(request, "manage_payments");
@@ -308,6 +355,11 @@ export function buildServer({
     ensureStockPermission(request, "manage_payments");
     const body = voidAccountPaymentInputSchema.parse(request.body);
     return accountPaymentSchema.parse(await accountReportingService.voidPayment(request.context.companyId, "customer", request.params.customerId, request.params.paymentId, body.reason, request.auth!.userId));
+  });
+  server.put<{ Params: { customerId: string; paymentId: string } }>("/api/v1/customers/:customerId/payments/:paymentId/allocations", async (request) => {
+    ensureStockPermission(request, "manage_payments");
+    const body = replacePaymentAllocationsInputSchema.parse(request.body);
+    return accountPaymentSchema.parse(await accountReportingService.replacePaymentAllocations(request.context.companyId, "customer", request.params.customerId, request.params.paymentId, body.allocations));
   });
 
   server.get("/api/v1/sales-orders", async (request) => {
@@ -342,6 +394,25 @@ export function buildServer({
   server.get<{ Params: { invoiceId: string } }>("/api/v1/invoices/:invoiceId", async (request) => {
     ensureStockPermission(request, "view_invoices");
     return invoiceSchema.parse(await salesService.getInvoice(request.context.companyId, request.params.invoiceId));
+  });
+  server.get("/api/v1/reports/operational", async (request) => {
+    ensureStockPermission(request, "view_financials");
+    const period = operationalReportQuerySchema.parse(request.query);
+    return operationalReportSchema.parse(await operationalReportingService.getReport(request.context.companyId, compactObject(period) as AccountFinancialPeriod));
+  });
+  server.get("/api/v1/audit-log", async (request) => {
+    if (request.context.role !== "admin") throw new ForbiddenError("Only administrators can view the audit log.");
+    const query = auditLogQuerySchema.parse(request.query);
+    return (await repositories.auditLogs.list(request.context.companyId, query.limit ?? 100)).map((entry) => auditLogEntrySchema.parse(entry));
+  });
+  server.get<{ Params: { invoiceId: string } }>("/api/v1/invoices/:invoiceId/credit-notes", async (request) => {
+    ensureStockPermission(request, "view_invoices");
+    return (await salesService.listCreditNotes(request.context.companyId, request.params.invoiceId)).map((document) => creditNoteSchema.parse(document));
+  });
+  server.post<{ Params: { invoiceId: string } }>("/api/v1/invoices/:invoiceId/credit-notes", async (request) => {
+    ensureStockPermission(request, "manage_sales_orders");
+    const body = createCreditNoteInputSchema.parse(request.body) as CreateCreditNoteInput;
+    return creditNoteSchema.parse(await salesService.createCreditNote(request.context.companyId, request.params.invoiceId, body));
   });
 
   server.get("/api/v1/grvs", async (request) => {

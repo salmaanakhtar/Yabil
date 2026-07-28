@@ -196,6 +196,32 @@ export class StockCatalogService {
     });
   }
 
+  async recordCreditNoteReturn(
+    companyId: string,
+    skuId: string,
+    input: {
+      occurredAt: string;
+      quantity: number;
+      referenceId: string;
+      referenceNumber: string;
+      unitSalePriceExcl: number;
+      unitSalePriceIncl: number;
+    }
+  ): Promise<StockHistorySummary> {
+    const sku = await this.getStockSku(companyId, skuId);
+    return this.recordTransaction(companyId, skuId, {
+      note: `Customer return ${input.referenceNumber}`,
+      occurredAt: input.occurredAt,
+      quantity: input.quantity,
+      referenceId: input.referenceId,
+      referenceNumber: input.referenceNumber,
+      type: "credit_note_return",
+      unitCost: sku.lastCost,
+      unitSalePriceExcl: input.unitSalePriceExcl,
+      unitSalePriceIncl: input.unitSalePriceIncl
+    });
+  }
+
   async replaceGrvReceipt(
     companyId: string,
     referenceId: string,

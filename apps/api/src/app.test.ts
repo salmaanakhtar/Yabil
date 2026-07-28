@@ -27,6 +27,13 @@ describe("stock API", () => {
     });
   });
 
+  it("adds baseline security headers to public responses", async () => {
+    const response = await server.inject({ method: "GET", url: "/health" });
+    expect(response.statusCode).toBe(200);
+    expect(response.headers["x-content-type-options"]).toBe("nosniff");
+    expect(response.headers["x-frame-options"]).toBe("SAMEORIGIN");
+  });
+
   it("rejects mutating routes for standard users", async () => {
     const response = await server.inject({
       headers: {
@@ -275,6 +282,28 @@ describe("stock API", () => {
     expect((await server.inject({ headers, method: "GET", url: "/api/v1/sales-orders" })).json()).toHaveLength(0);
     expect((await server.inject({ headers, method: "GET", url: `/api/v1/stock-skus/${sku.id}` })).json()).toMatchObject({ quantityOnHand: 3, lastSalePriceIncl: 12.5, lastSalePriceExcl: 10.87 });
     expect((await server.inject({ headers, method: "GET", url: "/api/v1/customers" })).json()[0]).toMatchObject({ outstandingBalance: 123 });
+
+    const creditNoteResponse = await server.inject({ headers, method: "POST", url: `/api/v1/invoices/${invoiceResponse.json().id}/credit-notes`, payload: {
+      issuedAt: "2026-07-23T08:00:00.000Z", lines: [{ quantity: 1, restock: true, salesLineId: invoiceResponse.json().lines[0].id }], note: "Returned by customer"
+    } });
+    expect(creditNoteResponse.statusCode).toBe(200);
+    expect(creditNoteResponse.json()).toMatchObject({ creditNoteNumber: "CN-000003", invoiceId: invoiceResponse.json().id });
+    expect((await server.inject({ headers, method: "GET", url: `/api/v1/stock-skus/${sku.id}` })).json()).toMatchObject({ quantityOnHand: 4 });
+
+    const settlement = await server.inject({ headers, method: "GET", url: `/api/v1/customers/${customer.id}/settlement-documents` });
+    expect(settlement.statusCode).toBe(200);
+    expect(settlement.json()[0]).toMatchObject({ documentId: invoiceResponse.json().id, creditAmount: expect.any(Number) });
+    const paymentResponse = await server.inject({ headers, method: "POST", url: `/api/v1/customers/${customer.id}/payments`, payload: {
+      amount: 5, allocations: [{ amount: 5, documentId: invoiceResponse.json().id, documentNumber: invoiceResponse.json().invoiceNumber, documentType: "invoice" }], method: "cash", occurredAt: "2026-07-23T09:00:00.000Z", reference: "REC-ALLOC-001"
+    } });
+    expect(paymentResponse.statusCode).toBe(200);
+    expect(paymentResponse.json()).toMatchObject({ allocations: [{ amount: 5, documentId: invoiceResponse.json().id }] });
+    const overAllocation = await server.inject({ headers, method: "PUT", url: `/api/v1/customers/${customer.id}/payments/${paymentResponse.json().id}/allocations`, payload: {
+      allocations: [{ amount: 1000, documentId: invoiceResponse.json().id, documentNumber: invoiceResponse.json().invoiceNumber, documentType: "invoice" }]
+    } });
+    expect(overAllocation.statusCode).toBe(400);
+    expect((await server.inject({ headers, method: "GET", url: "/api/v1/reports/operational" })).json()).toMatchObject({ sales: { invoiceCount: 1, creditNoteTotalIncl: expect.any(Number), netSalesIncl: expect.any(Number) }, stock: { skuCount: 1, unitsOnHand: 4 } });
+    expect((await server.inject({ headers, method: "GET", url: "/api/v1/audit-log" })).json()).toEqual(expect.arrayContaining([expect.objectContaining({ action: "POST", requestPath: `/api/v1/invoices/${invoiceResponse.json().id}/credit-notes` })]));
   });
 
   it("keeps a Sales Order when conversion would issue more stock than available", async () => {

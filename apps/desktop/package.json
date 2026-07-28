@@ -1,6 +1,8 @@
 {
   "name": "@yabil/desktop",
-  "version": "0.1.0",
+  "version": "0.2.0",
+  "description": "Yabil accounting and inventory desktop application",
+  "author": "Yabil",
   "type": "module",
   "private": true,
   "main": "dist-electron/main.js",
@@ -11,7 +13,9 @@
     "dev": "vite",
     "dev:local-api": "vite --mode local-api",
     "preview": "vite preview",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p electron/tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p electron/tsconfig.json --noEmit",
+    "dist:win": "npm run build && electron-builder --win nsis --publish never",
+    "release:win": "npm run build && electron-builder --win nsis --publish always"
   },
   "dependencies": {
     "@carbon/icons-react": "^11.54.0",
@@ -20,6 +24,7 @@
     "@tanstack/react-query": "^5.62.8",
     "@yabil/contracts": "workspace:*",
     "@yabil/ui": "workspace:*",
+    "electron-updater": "^6.8.9",
     "jspdf": "2.5.2",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
@@ -27,6 +32,43 @@
     "zod": "^3.24.1"
   },
   "devDependencies": {
-    "electron": "^33.2.1"
+    "electron": "^33.2.1",
+    "electron-builder": "^26.15.3"
+  },
+  "build": {
+    "appId": "com.yabil.desktop",
+    "productName": "Yabil",
+    "directories": {
+      "output": "release"
+    },
+    "artifactName": "${productName}-Setup-${version}.${ext}",
+    "files": [
+      "dist/**",
+      "dist-electron/**",
+      "package.json"
+    ],
+    "asar": true,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": false
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "salmaanakhtar",
+        "repo": "Yabil"
+      }
+    ]
   }
 }

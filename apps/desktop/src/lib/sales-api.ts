@@ -1,5 +1,5 @@
 import {
-  createCustomerInputSchema, createSalesOrderInputSchema, customerSchema, invoiceFiltersSchema, invoiceSchema,
+  createCreditNoteInputSchema, createCustomerInputSchema, createSalesOrderInputSchema, creditNoteSchema, customerSchema, invoiceFiltersSchema, invoiceSchema,
   salesOrderFiltersSchema, salesOrderSchema, updateCustomerInputSchema,
   type CreateCustomerInputDto, type CreateSalesOrderInputDto, type UpdateCustomerInputDto
 } from "@yabil/contracts";
@@ -16,5 +16,7 @@ export async function updateSalesOrder(id: string, input: CreateSalesOrderInputD
 export async function confirmSalesOrder(id: string) { return requestAuthenticatedJson(`/sales-orders/${id}/confirm`, { method: "POST" }, invoiceSchema); }
 export async function listInvoices(filters: z.input<typeof invoiceFiltersSchema> = {}) { return requestAuthenticatedJson(`/invoices${queryString(invoiceFiltersSchema.parse(filters))}`, { method: "GET" }, z.array(invoiceSchema)); }
 export async function getInvoice(id: string) { return requestAuthenticatedJson(`/invoices/${id}`, { method: "GET" }, invoiceSchema); }
+export async function listCreditNotes(invoiceId: string) { return requestAuthenticatedJson(`/invoices/${invoiceId}/credit-notes`, { method: "GET" }, z.array(creditNoteSchema)); }
+export async function createCreditNote(invoiceId: string, input: z.input<typeof createCreditNoteInputSchema>) { return requestAuthenticatedJson(`/invoices/${invoiceId}/credit-notes`, { method: "POST", body: JSON.stringify(createCreditNoteInputSchema.parse(input)) }, creditNoteSchema); }
 
 function queryString(filters: { customerId?: string | undefined; limit?: number | undefined; offset?: number | undefined; search?: string | undefined }) { const query = new URLSearchParams(); if (filters.customerId) query.set("customerId", filters.customerId); if (filters.search) query.set("search", filters.search); if (filters.limit) query.set("limit", String(filters.limit)); if (filters.offset) query.set("offset", String(filters.offset)); return query.size ? `?${query.toString()}` : ""; }

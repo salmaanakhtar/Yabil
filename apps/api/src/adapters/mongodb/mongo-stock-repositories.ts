@@ -6,6 +6,7 @@ import {
 } from "@yabil/domain";
 import type {
   CreateDepartmentInput,
+  AuditLogEntry,
   CreateParentItemInput,
   CreateStockSkuInput,
   AccountPayment,
@@ -24,7 +25,7 @@ import type {
   UpdateParentItemInput,
   UpdateStockSkuInput
 } from "@yabil/domain";
-import type { Customer, CreateCustomerInput, InvoiceDocument, SalesDocumentFilters, SalesOrderDocument, UpdateCustomerInput } from "@yabil/domain";
+import type { CreditNoteDocument, Customer, CreateCustomerInput, InvoiceDocument, SalesDocumentFilters, SalesOrderDocument, UpdateCustomerInput } from "@yabil/domain";
 import { deriveOpeningBalanceExcl } from "@yabil/domain";
 import { type Collection, type Db, type Filter, type FindCursor } from "mongodb";
 
@@ -39,7 +40,9 @@ type GrvDocumentRecord = GrvDocument & { _id: string };
 type CustomerDocument = Customer & { _id: string };
 type SalesOrderDocumentRecord = SalesOrderDocument & { _id: string };
 type InvoiceDocumentRecord = InvoiceDocument & { _id: string };
+type CreditNoteDocumentRecord = CreditNoteDocument & { _id: string };
 type AccountPaymentDocument = AccountPayment & { _id: string };
+type AuditLogDocument = AuditLogEntry & { _id: string };
 type WithoutMongoId<T extends { _id: string }> = Omit<T, "_id">;
 
 export function createMongoStockRepositoryBundle(
@@ -85,7 +88,9 @@ export function createMongoStockRepositoryBundle(
   async function getCustomers(companyId: string): Promise<Collection<CustomerDocument>> { const db = await getDb(companyId); return db.collection<CustomerDocument>(COMPANY_COLLECTIONS.customers); }
   async function getSalesOrders(companyId: string): Promise<Collection<SalesOrderDocumentRecord>> { const db = await getDb(companyId); return db.collection<SalesOrderDocumentRecord>(COMPANY_COLLECTIONS.salesOrders); }
   async function getInvoices(companyId: string): Promise<Collection<InvoiceDocumentRecord>> { const db = await getDb(companyId); return db.collection<InvoiceDocumentRecord>(COMPANY_COLLECTIONS.invoices); }
+  async function getCreditNotes(companyId: string): Promise<Collection<CreditNoteDocumentRecord>> { const db = await getDb(companyId); return db.collection<CreditNoteDocumentRecord>(COMPANY_COLLECTIONS.creditNotes); }
   async function getAccountPayments(companyId: string): Promise<Collection<AccountPaymentDocument>> { const db = await getDb(companyId); return db.collection<AccountPaymentDocument>(COMPANY_COLLECTIONS.accountPayments); }
+  async function getAuditLogs(companyId: string): Promise<Collection<AuditLogDocument>> { const db = await getDb(companyId); return db.collection<AuditLogDocument>(COMPANY_COLLECTIONS.auditLogs); }
 
   async function ensureIndexes(companyId: string): Promise<void> {
     const existing = companyIndexPromises.get(companyId);
@@ -106,11 +111,11 @@ export function createMongoStockRepositoryBundle(
   }
 
   async function createIndexes(companyId: string): Promise<void> {
-    const [departmentCollection, stockSkuCollection, supplierCollection, grvCollection, customerCollection, salesOrderCollection, invoiceCollection, paymentCollection] = await Promise.all([
+    const [departmentCollection, stockSkuCollection, supplierCollection, grvCollection, customerCollection, salesOrderCollection, invoiceCollection, creditNoteCollection, paymentCollection, auditLogCollection] = await Promise.all([
       getDepartments(companyId),
       getStockSkus(companyId),
       getSuppliers(companyId),
-      getGrvs(companyId), getCustomers(companyId), getSalesOrders(companyId), getInvoices(companyId), getAccountPayments(companyId)
+      getGrvs(companyId), getCustomers(companyId), getSalesOrders(companyId), getInvoices(companyId), getCreditNotes(companyId), getAccountPayments(companyId), getAuditLogs(companyId)
     ]);
 
     await Promise.all([
@@ -128,7 +133,11 @@ export function createMongoStockRepositoryBundle(
       salesOrderCollection.createIndex({ customerId: 1, orderDate: -1 }),
       invoiceCollection.createIndex({ invoiceNumber: 1 }, { unique: true }),
       invoiceCollection.createIndex({ customerId: 1, issuedAt: -1 }),
+      creditNoteCollection.createIndex({ creditNoteNumber: 1 }, { unique: true }),
+      creditNoteCollection.createIndex({ customerId: 1, issuedAt: -1 }),
+      creditNoteCollection.createIndex({ invoiceId: 1, issuedAt: -1 }),
       paymentCollection.createIndex({ partyType: 1, partyId: 1, occurredAt: -1 }),
+      auditLogCollection.createIndex({ occurredAt: -1 }),
       (await getParentItems(companyId)).createIndex({ departmentId: 1, itemName: 1 }),
       (await getStockTransactions(companyId)).createIndex({ skuId: 1, occurredAt: 1 }),
       (await getStockTransactions(companyId)).createIndex({ referenceId: 1, occurredAt: 1 })
@@ -192,6 +201,7 @@ export function createMongoStockRepositoryBundle(
           departmentName: department?.name ?? "",
           description: sku.description,
           itemName: parentItem?.itemName ?? "",
+          lastCost: sku.lastCost,
           parentItemId: sku.parentItemId,
           prices: sku.prices,
           skuId: sku.id,
@@ -563,14 +573,25 @@ export function createMongoStockRepositoryBundle(
       async getById(companyId: string, invoiceId: string) { await ensureIndexes(companyId); const item = await (await getInvoices(companyId)).findOne({ _id: invoiceId }); return item ? stripId(item) as InvoiceDocument : null; },
       async list(companyId: string, filters: SalesDocumentFilters) { await ensureIndexes(companyId); const items = await paginateCursor((await getInvoices(companyId)).find(buildSalesDocumentFilter(filters, "invoiceNumber")).sort({ issuedAt: -1 }), filters).toArray(); return items.map((item) => stripId(item) as InvoiceDocument); }
     },
+    creditNotes: {
+      async create(companyId: string, document: Omit<CreditNoteDocument, "id">) { await ensureIndexes(companyId); const id = crypto.randomUUID(); const item: CreditNoteDocumentRecord = { _id: id, ...document, id }; await (await getCreditNotes(companyId)).insertOne(item); return stripId(item) as CreditNoteDocument; },
+      async delete(companyId: string, creditNoteId: string) { await (await getCreditNotes(companyId)).deleteOne({ _id: creditNoteId }); },
+      async listForInvoice(companyId: string, invoiceId: string) { await ensureIndexes(companyId); return (await (await getCreditNotes(companyId)).find({ invoiceId }).sort({ issuedAt: -1 }).toArray()).map((item) => stripId(item) as CreditNoteDocument); },
+      async listForCustomer(companyId: string, customerId: string) { await ensureIndexes(companyId); return (await (await getCreditNotes(companyId)).find({ customerId }).sort({ issuedAt: -1 }).toArray()).map((item) => stripId(item) as CreditNoteDocument); }
+    },
     accountPayments: {
-      async create(companyId: string, payment: Omit<AccountPayment, "id">) { await ensureIndexes(companyId); const id = crypto.randomUUID(); const item: AccountPaymentDocument = { _id: id, ...payment, id }; await (await getAccountPayments(companyId)).insertOne(item); return stripId(item) as AccountPayment; },
+      async create(companyId: string, payment: Omit<AccountPayment, "id">) { await ensureIndexes(companyId); const id = crypto.randomUUID(); const item: AccountPaymentDocument = { _id: id, ...payment, allocations: payment.allocations ?? [], id }; await (await getAccountPayments(companyId)).insertOne(item); return stripId(item) as AccountPayment; },
       async getById(companyId: string, paymentId: string) { await ensureIndexes(companyId); const item = await (await getAccountPayments(companyId)).findOne({ _id: paymentId }); return item ? stripId(item) as AccountPayment : null; },
       async listForParty(companyId: string, partyType: "customer" | "supplier", partyId: string) { await ensureIndexes(companyId); return (await (await getAccountPayments(companyId)).find({ partyId, partyType }).sort({ occurredAt: -1 }).toArray()).map((item) => stripId(item) as AccountPayment); },
       async void(companyId: string, paymentId: string, input: Pick<AccountPayment, "voidedAt" | "voidedByUserId" | "voidReason">) { const result = await (await getAccountPayments(companyId)).findOneAndUpdate({ _id: paymentId }, { $set: { ...input, status: "voided" } }, { returnDocument: "after" }); return result ? stripId(result) as AccountPayment : null; }
+      ,async replaceAllocations(companyId: string, paymentId: string, allocations: AccountPayment["allocations"]) { const result = await (await getAccountPayments(companyId)).findOneAndUpdate({ _id: paymentId }, { $set: { allocations } }, { returnDocument: "after" }); return result ? stripId(result) as AccountPayment : null; }
+    },
+    auditLogs: {
+      async create(companyId: string, entry: Omit<AuditLogEntry, "id">) { await ensureIndexes(companyId); const id = crypto.randomUUID(); const item: AuditLogDocument = { _id: id, ...entry, id }; await (await getAuditLogs(companyId)).insertOne(item); return stripId(item) as AuditLogEntry; },
+      async list(companyId: string, limit: number) { await ensureIndexes(companyId); return (await (await getAuditLogs(companyId)).find({}).sort({ occurredAt: -1 }).limit(limit).toArray()).map((item) => stripId(item) as AuditLogEntry); }
     },
     salesDocumentNumbers: {
-      async nextNumber(companyId: string, prefix: "SO" | "INV") { const db = await getDb(companyId); const counter = await db.collection<{ _id: string; sequence: number }>(COMPANY_COLLECTIONS.salesDocumentCounters).findOneAndUpdate({ _id: "sales" }, { $inc: { sequence: 1 } }, { returnDocument: "after", upsert: true }); return `${prefix}-${String(counter?.sequence ?? 1).padStart(6, "0")}`; }
+      async nextNumber(companyId: string, prefix: "SO" | "INV" | "CN") { const db = await getDb(companyId); const counter = await db.collection<{ _id: string; sequence: number }>(COMPANY_COLLECTIONS.salesDocumentCounters).findOneAndUpdate({ _id: "sales" }, { $inc: { sequence: 1 } }, { returnDocument: "after", upsert: true }); return `${prefix}-${String(counter?.sequence ?? 1).padStart(6, "0")}`; }
     }
   };
 }
