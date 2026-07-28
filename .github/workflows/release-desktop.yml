@@ -16,6 +16,9 @@ jobs:
       VITE_API_BASE_URL: https://yabil-api.vercel.app/api/v1
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.12.3
       - uses: actions/setup-node@v4
         with:
           node-version: 22
