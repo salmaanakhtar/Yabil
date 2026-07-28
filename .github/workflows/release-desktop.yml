@@ -1,4 +1,4 @@
-name: Release desktop installer
+name: Publish desktop update
 
 on:
   push:
@@ -6,13 +6,13 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   release:
     runs-on: windows-latest
     env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
       VITE_API_BASE_URL: https://yabil-api.vercel.app/api/v1
     steps:
       - uses: actions/checkout@v4
@@ -26,3 +26,9 @@ jobs:
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @yabil/desktop release:win
+      - shell: pwsh
+        run: |
+          $installer = Get-ChildItem -LiteralPath apps/desktop/release -Filter '*.exe' -File | Select-Object -First 1
+          if (-not $installer) { throw 'The Windows installer was not produced.' }
+          pnpm dlx vercel@54.1.0 blob put $installer.FullName --access public --pathname ("desktop/" + $installer.Name) --cache-control-max-age 31536000
+          pnpm dlx vercel@54.1.0 blob put apps/desktop/release/latest.yml --access public --pathname desktop/latest.yml --allow-overwrite --cache-control-max-age 0
