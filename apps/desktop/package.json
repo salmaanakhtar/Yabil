@@ -1,6 +1,6 @@
 {
   "name": "@yabil/desktop",
-  "version": "0.2.9",
+  "version": "0.2.10",
   "description": "Yabil accounting and inventory desktop application",
   "author": "Yabil",
   "type": "module",
@@ -15,7 +15,7 @@
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p electron/tsconfig.json --noEmit",
     "dist:win": "npm run build && electron-builder --win nsis --publish never",
-    "release:win": "npm run build && electron-builder --win nsis --publish always"
+    "release:win": "npm run build && electron-builder --win nsis --publish never"
   },
   "dependencies": {
     "@carbon/icons-react": "^11.54.0",
