@@ -1,6 +1,6 @@
 {
   "name": "@yabil/desktop",
-  "version": "0.2.0",
+  "version": "0.2.9",
   "description": "Yabil accounting and inventory desktop application",
   "author": "Yabil",
   "type": "module",
@@ -67,7 +67,8 @@
       {
         "provider": "github",
         "owner": "salmaanakhtar",
-        "repo": "Yabil"
+        "repo": "Yabil",
+        "releaseType": "release"
       }
     ]
   }

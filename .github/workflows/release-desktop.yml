@@ -1,4 +1,4 @@
-name: Release desktop installer
+name: Publish desktop update
 
 on:
   push:
